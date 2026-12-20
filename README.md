@@ -3,11 +3,15 @@
 > **100% Client-Side In-Browser Media Restoration Tool**  
 > Mathematically precise reverse alpha blending to remove visible watermarks from Google Gemini AI images and Google Veo videos with zero cloud uploads, zero generative hallucinations, and lossless audio passthrough.
 
+## Try it online
+
+Open [Markless](https://adityakhadsecode.github.io/markless/) in your browser. Choose Image Studio for Gemini images or Video Studio for Veo videos, then drop or browse for a file. Preview the result and export it.
+
 ---
 
-## ✨ Features
+## Features
 
-### 🖼️ Image Studio
+### Image Studio
 - **Mathematical Inversion**: Restores original pixel values via canonical reverse alpha blending:  
   $$\text{Original} = \text{clamp}\left(\frac{\text{Watermarked} - \alpha \times 255}{1 - \alpha}, 0, 255\right)$$
 - **Calibrated Multi-Profile Support**: Built-in calibrated alpha masks for **Gemini 3.5+ (V2)**, **Legacy Gemini (V1)**, and free-tier half-scale (1376×768) resolutions.
@@ -16,7 +20,7 @@
 - **Batch Processing**: Queue dozens of images with progress indicators and one-click **Export All (.ZIP)**.
 - **Soft Edge Inpainting**: Optional gradient-weighted Gaussian edge smoothing to eliminate faint JPEG recompression halos.
 
-### 🎥 Video Studio (Veo)
+### Video Studio (Veo)
 - **Dynamic Resolution-Scaled Geometry**: Automatically calculates watermark position and size based on video dimensions (`base = min(width, height)`, `size = round(base / 15)`, `margin = round(base / 10)`).
 - **Live Interactive Tuner**: Real-time corner preview with 200×200 magnified pixel view and live sliders for:
   - **Inversion Strength (Gain)**
@@ -26,16 +30,16 @@
 - **Hardware-Accelerated WebCodecs**: Powered by `mediabunny` for fast H.264 frame decoding and encoding directly on your GPU/CPU.
 - **Lossless Audio Passthrough**: Audio streams pass directly through without lossy re-encoding (`-c:a copy` equivalent).
 
-### 🔒 100% Client-Side Privacy
+### 100% Client-Side Privacy
 - Zero server endpoints. All pixel manipulation, decoding, and encoding run entirely within your local browser sandbox.
 - Your media never leaves your device.
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
 ### Prerequisites
-- Node.js 18+ or 20+
+- Node.js 20.9 or later
 - A modern desktop browser with WebCodecs support (Chrome, Edge, Brave, etc.)
 
 ### Installation
@@ -58,12 +62,13 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ```bash
 npm run build
-npm run start
 ```
+
+This creates a static export in `out/`. Production builds use the `/markless` base path for GitHub Pages.
 
 ---
 
-## 🛠️ Tech Stack
+## Tech Stack
 
 - **Framework**: Next.js 16 (App Router, Turbopack)
 - **Language**: TypeScript
@@ -75,13 +80,13 @@ npm run start
 
 ---
 
-## 📚 Acknowledgments & References
+## Acknowledgments & References
 
 - Mathematical reverse alpha blending equations and calibrated alpha channel matrices.
 - Hardware WebCodecs decoding and encoding pipeline with lossless audio passthrough.
 
 ---
 
-## 📄 License
+## License
 
 MIT License. Free for personal and educational use.
