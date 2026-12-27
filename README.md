@@ -82,8 +82,11 @@ This creates a static export in `out/`. Production builds use the `/markless` ba
 
 ## Acknowledgments & References
 
-- Mathematical reverse alpha blending equations and calibrated alpha channel matrices.
-- Hardware WebCodecs decoding and encoding pipeline with lossless audio passthrough.
+- [allenk/GeminiWatermarkTool](https://github.com/allenk/GeminiWatermarkTool) (MIT, © 2024 AllenK / Kwyshell): Reverse alpha blending methodology, NCC detection, and calibrated alpha masks. The image engine in `src/lib/watermark/` is a TypeScript port of this project.
+- [allenk/VeoWatermarkRemover](https://github.com/allenk/VeoWatermarkRemover): Video watermark removal and temporal bisection concepts.
+- [dearabhin/gemini-watermark-remover](https://github.com/dearabhin/gemini-watermark-remover): Veo dynamic watermark geometry formulas and live tuner inspiration.
+
+Required license texts are in [`public/third-party-notices.txt`](public/third-party-notices.txt), which is also served with the site.
 
 ---
 
