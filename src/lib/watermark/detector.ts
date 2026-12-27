@@ -1,13 +1,19 @@
 /**
- * Three-Stage Normalized Cross-Correlation (NCC) Watermark Detector.
+ * Three-Stage Normalized Cross-Correlation (NCC) Watermark Detector,
+ * verified against the brightness a real overlay must add.
  *
  * Stage 1: Spatial NCC (Diamond/star structural pattern)
  * Stage 2: Gradient NCC (Sobel edge signature)
  * Stage 3: Statistical Variance Analysis (Texture dampening detection)
- * Ensemble: Position-anchored weighted fusion with spatial rescue
+ * Verification: Overlay fit (expected strength and physically possible pixels)
+ *
+ * Stages 1-3 are ported from allenk/GeminiWatermarkTool
+ * (src/core/watermark_engine.cpp). The overlay fit replaces its spatial circuit
+ * breaker and spatial rescue: NCC ignores amplitude, so any background that
+ * vaguely resembles the logo passed and was then damaged by the removal.
  */
 
-import type { DetectionResult, Rect, WatermarkSize, WatermarkVariant } from "./types";
+import type { DetectionResult, FloatMat, Rect, WatermarkSize, WatermarkVariant } from "./types";
 import { getWatermarkConfig, getWatermarkSize } from "./config";
 import { getEffectiveAlphaMap, getAlphaMap } from "./masks";
 import {
@@ -18,6 +24,133 @@ import {
   subMat,
   resizeAuto,
 } from "./image-ops";
+
+/** Alpha gradients flatter than this carry no edge information. */
+const MIN_ALPHA_GRADIENT_SQ = 1e-5;
+/** 8-bit slack for lossy compression when testing for impossible pixels. */
+const IMPOSSIBLE_PIXEL_TOLERANCE = 10;
+interface OverlayFit {
+  /** Signed correlation 0..1 between image edges and the edges the logo would add */
+  edgeFit: number;
+  /** 0..1: how consistent the pixels are with the logo having been blended in */
+  plausibility: number;
+  /** Best top-left position, in image coordinates */
+  x: number;
+  y: number;
+}
+
+/** Linear ramp: 0 at `zeroAt`, 1 at `oneAt`, clamped. Works in either direction. */
+function ramp(value: number, zeroAt: number, oneAt: number): number {
+  return Math.max(0, Math.min(1, (value - zeroAt) / (oneAt - zeroAt)));
+}
+
+/**
+ * Tests whether the known logo was really blended in, at its known strength.
+ *
+ * Compositing white with alpha `a` over a background B adds edges of
+ * (1 - B) * grad(a). Regressing the image edges on that prediction gives a
+ * strength of ~1 for a real watermark and ~0 for background texture. It also
+ * means no channel can be darker than a * 255, which rules out most dark areas.
+ *
+ * @param gray - Grayscale search area
+ * @param origin - Image coordinates of the search area's top-left pixel
+ * @param expected - Expected logo top-left, in image coordinates
+ * @param snap - Search radius around the expected position
+ */
+function fitOverlay(
+  rgba: Uint8ClampedArray,
+  imageWidth: number,
+  gray: FloatMat,
+  origin: { x: number; y: number },
+  alphaMap: FloatMat,
+  expected: { x: number; y: number },
+  snap: number,
+): OverlayFit {
+  const { width: aw, height: ah, data: alpha } = alphaMap;
+  const { width: gw, height: gh, data: g } = gray;
+
+  let best = { edgeFit: -Infinity, strength: 0, headroom: 0, x: expected.x, y: expected.y };
+
+  for (let dy = -snap; dy <= snap; dy++) {
+    for (let dx = -snap; dx <= snap; dx++) {
+      const left = expected.x + dx - origin.x;
+      const top = expected.y + dy - origin.y;
+      let imageEnergy = 0;
+      let predictedEnergy = 0;
+      let cross = 0;
+      let alphaEnergy = 0;
+
+      for (let y = 1; y < ah - 1; y++) {
+        const gy = top + y;
+        if (gy < 1 || gy >= gh - 1) continue;
+        for (let x = 1; x < aw - 1; x++) {
+          const gx = left + x;
+          if (gx < 1 || gx >= gw - 1) continue;
+
+          const ai = y * aw + x;
+          const ax = (alpha[ai + 1] - alpha[ai - 1]) / 2;
+          const ay = (alpha[ai + aw] - alpha[ai - aw]) / 2;
+          const alphaSq = ax * ax + ay * ay;
+          if (alphaSq < MIN_ALPHA_GRADIENT_SQ) continue;
+
+          const gi = gy * gw + gx;
+          const ix = (g[gi + 1] - g[gi - 1]) / 2;
+          const iy = (g[gi + gw] - g[gi - gw]) / 2;
+          // Distance from the unblended background to white
+          const headroom = (1 - g[gi]) / (1 - alpha[ai]);
+          const px = headroom * ax;
+          const py = headroom * ay;
+
+          imageEnergy += ix * ix + iy * iy;
+          predictedEnergy += px * px + py * py;
+          cross += ix * px + iy * py;
+          alphaEnergy += alphaSq;
+        }
+      }
+
+      const denom = Math.sqrt(imageEnergy * predictedEnergy);
+      const edgeFit = denom > 1e-9 ? cross / denom : 0;
+      if (edgeFit > best.edgeFit) {
+        best = {
+          edgeFit,
+          strength: predictedEnergy > 1e-9 ? cross / predictedEnergy : 0,
+          headroom: alphaEnergy > 0 ? Math.sqrt(predictedEnergy / alphaEnergy) : 0,
+          x: expected.x + dx,
+          y: expected.y + dy,
+        };
+      }
+    }
+  }
+
+  // Share of logo pixels that are darker than the logo alone would leave them
+  let impossible = 0;
+  let total = 0;
+  for (let y = 0; y < ah; y++) {
+    const gy = best.y + y - origin.y;
+    if (gy < 0 || gy >= gh) continue;
+    for (let x = 0; x < aw; x++) {
+      const gx = best.x + x - origin.x;
+      const a = alpha[y * aw + x];
+      if (gx < 0 || gx >= gw || a < 0.05) continue;
+      const floor = a * 255 - IMPOSSIBLE_PIXEL_TOLERANCE;
+      const p = ((best.y + y) * imageWidth + (best.x + x)) * 4;
+      for (let c = 0; c < 3; c++) {
+        total++;
+        if (rgba[p + c] < floor) impossible++;
+      }
+    }
+  }
+  const impossibleRatio = total > 0 ? impossible / total : 1;
+
+  const plausibility =
+    ramp(best.strength, 0.3, 0.6) *
+    ramp(best.strength, 2.2, 1.6) *
+    ramp(impossibleRatio, 0.16, 0.08) *
+    // On near-white the overlay adds only a few levels, too few to tell from noise
+    ramp(best.headroom, 0.015, 0.035);
+
+  return { edgeFit: Math.max(0, best.edgeFit), plausibility, x: best.x, y: best.y };
+}
 
 /**
  * Detect watermark in an image for a single profile variant.
@@ -42,8 +175,8 @@ export function detectOneVariant(
 
   const size = result.size;
   const config = getWatermarkConfig(imageWidth, imageHeight, variant);
-  let posX = imageWidth - config.marginRight - config.logoSize;
-  let posY = imageHeight - config.marginBottom - config.logoSize;
+  const posX = imageWidth - config.marginRight - config.logoSize;
+  const posY = imageHeight - config.marginBottom - config.logoSize;
 
   const alphaMap = getEffectiveAlphaMap(size, variant, imageWidth, imageHeight);
 
@@ -85,28 +218,8 @@ export function detectOneVariant(
   // =========================================================================
   // Stage 1: Spatial Structural Correlation (NCC)
   // =========================================================================
-  const spatialMatch = matchTemplateBest(grayF, alphaRegion);
-  const spatialScore = spatialMatch.score;
+  const spatialScore = matchTemplateBest(grayF, alphaRegion).score;
   result.spatialScore = spatialScore;
-
-  // If snap mode is active and correlation is high, refine absolute position
-  if (needsSnap && spatialScore >= 0.6) {
-    posX = x1 + spatialMatch.x;
-    posY = y1 + spatialMatch.y;
-    result.region = {
-      x: posX,
-      y: posY,
-      width: alphaMap.width,
-      height: alphaMap.height,
-    };
-  }
-
-  // Circuit Breaker: If spatial correlation is too low, definitely no watermark
-  const SPATIAL_THRESHOLD = 0.25;
-  if (spatialScore < SPATIAL_THRESHOLD) {
-    result.confidence = Math.max(0, spatialScore * 0.5);
-    return result;
-  }
 
   // =========================================================================
   // Stage 2: Gradient-Domain Correlation (Edge Signature)
@@ -144,13 +257,26 @@ export function detectOneVariant(
     gradScore * 0.3 + // Edge signature
     varScore * 0.2; // Texture dampening
 
-  let confidence = Math.max(0, Math.min(1.0, fusedConfidence));
+  // =========================================================================
+  // Verification: Overlay Fit
+  // =========================================================================
+  // On busy backgrounds the NCC scores collapse while the overlay edges remain
+  // measurable, so take the stronger evidence, then discount it when the pixels
+  // could not have come from this watermark.
+  const fit = fitOverlay(
+    rgba,
+    imageWidth,
+    grayF,
+    { x: x1, y: y1 },
+    alphaMap,
+    { x: posX, y: posY },
+    snapPad,
+  );
+  const confidence = Math.min(1.0, Math.max(0, fusedConfidence, fit.edgeFit)) * fit.plausibility;
 
-  // Position-anchored spatial rescue: on busy backgrounds gradient and variance
-  // can collapse while spatial NCC remains distinct. Anchor rescues positives >= 0.30.
-  const SPATIAL_RESCUE = 0.3;
-  if (spatialScore >= SPATIAL_RESCUE) {
-    confidence = Math.max(confidence, spatialScore);
+  if (fit.plausibility > 0) {
+    result.region.x = fit.x;
+    result.region.y = fit.y;
   }
 
   result.confidence = confidence;
@@ -160,8 +286,9 @@ export function detectOneVariant(
 }
 
 /**
- * Detects watermark with automatic fallback.
- * Checks V2 (Gemini 3.5+) first; if below threshold, tests legacy V1.
+ * Detects watermark, choosing the profile automatically unless one is forced.
+ * Auto mode tests both V2 (Gemini 3.5+) and legacy V1 and keeps the stronger
+ * match. Accepting V2 as soon as it passed the threshold misread V1 images.
  */
 export function detectWatermark(
   rgba: Uint8ClampedArray,
@@ -177,24 +304,12 @@ export function detectWatermark(
     return { result: res, usedLegacyFallback: false };
   }
 
-  // Auto mode: Try V2 first
   const v2Result = detectOneVariant(rgba, imageWidth, imageHeight, forceSize, "v2");
-  if (v2Result.confidence >= threshold) {
-    v2Result.detected = true;
-    return { result: v2Result, usedLegacyFallback: false };
-  }
-
-  // Fallback to V1
   const v1Result = detectOneVariant(rgba, imageWidth, imageHeight, forceSize, "v1");
-  if (v1Result.confidence >= threshold) {
-    v1Result.detected = true;
-    return { result: v1Result, usedLegacyFallback: true };
-  }
-
-  // Neither passed threshold: return higher confidence result
   const best = v2Result.confidence >= v1Result.confidence ? v2Result : v1Result;
-  best.detected = false;
-  return { result: best, usedLegacyFallback: false };
+  best.detected = best.confidence >= threshold;
+
+  return { result: best, usedLegacyFallback: best.detected && best.variant === "v1" };
 }
 
 export interface GuidedCandidate {

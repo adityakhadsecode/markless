@@ -15,7 +15,7 @@ Open [Markless](https://adityakhadsecode.github.io/markless/) in your browser. C
 - **Mathematical Inversion**: Restores original pixel values via canonical reverse alpha blending:  
   $$\text{Original} = \text{clamp}\left(\frac{\text{Watermarked} - \alpha \times 255}{1 - \alpha}, 0, 255\right)$$
 - **Calibrated Multi-Profile Support**: Built-in calibrated alpha masks for **Gemini 3.5+ (V2)**, **Legacy Gemini (V1)**, and free-tier half-scale (1376×768) resolutions.
-- **3-Stage NCC Detector**: Spatial and gradient-space Normalized Cross-Correlation with variance dampening and automatic V2-to-V1 fallback.
+- **3-Stage NCC Detector**: Spatial and gradient-space Normalized Cross-Correlation with variance dampening, verified against the brightness a real overlay must add. Checks V2 and V1 and uses the stronger match.
 - **Interactive Split Slider**: Real-time before/after comparison slider with zoom/pan, 1-click watermark focus, and hold-to-peek original (`Space` / `V`).
 - **Batch Processing**: Queue dozens of images with progress indicators and one-click **Export All (.ZIP)**.
 - **Soft Edge Inpainting**: Optional gradient-weighted Gaussian edge smoothing to eliminate faint JPEG recompression halos.
@@ -65,6 +65,12 @@ npm run build
 ```
 
 This creates a static export in `out/`. Production builds use the `/markless` base path for GitHub Pages.
+
+### Tests
+
+```bash
+npm test
+```
 
 ---
 

@@ -26,7 +26,7 @@ The restoration and detection algorithms utilize mathematical reverse alpha blen
 ### Image Restoration Flow
 1. User drops one or multiple images onto the upload zone (or pastes from clipboard).
 2. App reads image data locally into memory (OffscreenCanvas / Web Worker).
-3. Auto-detector runs Normalized Cross-Correlation (NCC) against calibrated V2 (and fallback V1) alpha masks to locate watermark coordinates and opacity.
+3. Auto-detector runs Normalized Cross-Correlation (NCC) against calibrated V2 and V1 alpha masks to locate watermark coordinates and opacity.
 4. User sees instant side-by-side or interactive split-slider before/after preview.
 5. User can fine-tune: manual region selection, strength, and optional residual smoothing (Gaussian/Soft Inpainting).
 6. User downloads restored lossless PNG/JPEG individually or as a ZIP archive.
@@ -53,7 +53,7 @@ The restoration and detection algorithms utilize mathematical reverse alpha blen
 - **V1 Legacy Profile Support**:
   - Pre-3.5 Gemini outputs (48×48 small at 32px margin, 96×96 large at 64px margin).
 - **Auto-Detection & Fallback**:
-  - 3-stage NCC confidence test. Automatically probes V2 first, falls back to V1 if confidence is below threshold.
+  - 3-stage NCC confidence test plus an overlay-fit check (expected strength, physically possible pixels). Automatically probes V2 and V1 and keeps the stronger match.
 - **Interactive Manual Override**:
   - Draw custom bounding box / region with snap-to-logo assistance.
 - **Batch Processing**:

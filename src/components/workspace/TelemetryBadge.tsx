@@ -50,7 +50,7 @@ export function TelemetryBadge({ result, dimensions }: TelemetryBadgeProps) {
           <Sliders className="h-3.5 w-3.5 text-[#5a5a4f]" />
           <span>Profile: {result.variant}</span>
           {result.usedLegacyFallback && (
-            <span className="text-[10px] text-[#5a5a4f]">(fallback)</span>
+            <span className="text-[10px] text-[#5a5a4f]">(legacy)</span>
           )}
         </Badge>
       )}

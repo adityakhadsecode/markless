@@ -1,5 +1,6 @@
 /**
  * Core domain types for the image watermark engine.
+ * Ported from allenk/GeminiWatermarkTool src/core/watermark_engine.hpp.
  */
 
 /** Single-channel float matrix (equivalent of cv::Mat CV_32FC1). */
@@ -43,7 +44,7 @@ export interface DetectionResult {
   varianceScore: number;
 }
 
-/** Profile selection exposed in the UI. "auto" = V2 first, V1 fallback. */
+/** Profile selection exposed in the UI. "auto" = stronger match of V2 and V1. */
 export type ProfileMode = "auto" | WatermarkVariant;
 
 export interface SoftInpaintOptions {
@@ -74,7 +75,7 @@ export interface ProcessResult {
   /** Region that was actually modified */
   region: Rect | null;
   variant: WatermarkVariant | null;
-  /** True when V2 skipped and V1 succeeded */
+  /** True when auto mode matched the legacy V1 profile */
   usedLegacyFallback: boolean;
   elapsedMs: number;
   message: string;

@@ -29,7 +29,7 @@
 
 - `src/lib/watermark/` — Pure algorithmic core:
   - `masks.ts`: Pre-computed `Float32Array` normalized alpha maps (36×36, 48×48, 96×96, Veo diamond, and Veo text) for zero-latency synchronous execution in Web Workers and main thread.
-  - `detector.ts`: Normalized Cross-Correlation (NCC) template matcher and multi-stage confidence scoring.
+  - `detector.ts`: Normalized Cross-Correlation (NCC) template matcher and multi-stage confidence scoring. The score is discounted by an overlay fit, because NCC ignores amplitude and would otherwise accept clean images that merely resemble the logo.
   - `blender.ts`: Deterministic reverse alpha blending equation `(P_w - α·L)/(1 - α)` with zero-division safeguard and byte clamping.
   - `inpaint.ts`: Pure TypeScript gradient-weighted Gaussian blend for post-processed/recompressed images (zero extra WASM dependencies, <2ms execution, adjustable radius & strength).
 - `src/lib/video/` — Video processing subsystem:

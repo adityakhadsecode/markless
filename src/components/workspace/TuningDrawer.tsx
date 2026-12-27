@@ -133,7 +133,7 @@ export function TuningDrawer({
         </div>
         <p className="text-[11px] text-[#5a5a4f] leading-normal font-sans">
           {options.profile === "auto"
-            ? "Tries current Gemini 3.5+ profile first; automatically falls back to legacy V1 if skipped."
+            ? "Checks the Gemini 3.5+ and legacy V1 profiles and uses the stronger match."
             : options.profile === "v2"
             ? "Locks Gemini 3.5+ profile (36×36 small, 96×96 large, 192 margin)."
             : "Locks pre-Gemini 3.5 legacy profile (48×48 small, 96×96 large, 32/64 margin)."}
