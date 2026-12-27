@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   ZoomIn,
   ZoomOut,
@@ -16,103 +16,197 @@ import type { Rect } from "@/lib/watermark/types";
 interface ComparisonSliderProps {
   originalUrl: string;
   cleanedUrl: string;
+  /** Full-resolution image size, which `watermarkRegion` is measured in */
+  dimensions: { width: number; height: number };
   watermarkRegion?: Rect | null;
-  manualRegion?: Rect | null;
-  onManualRegionChange?: (region: Rect | null) => void;
-  isManualMode?: boolean;
+}
+
+/**
+ * Zoom level and image position. `x` and `y` are the distance from the viewport
+ * centre to the image centre, in percent of the unzoomed preview size, so the
+ * view survives a window resize.
+ */
+interface View {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 5;
+const FOCUS_ZOOM = 4;
+const MAX_PREVIEW_HEIGHT = 500;
+const FIT_VIEW: View = { zoom: 1, x: 0, y: 0 };
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+/** Keeps the image under the viewport centre so it cannot be dragged away. */
+function clampView({ zoom, x, y }: View): View {
+  if (zoom <= 1) return { zoom, x: 0, y: 0 };
+  const limit = 50 * zoom;
+  return { zoom, x: clamp(x, -limit, limit), y: clamp(y, -limit, limit) };
+}
+
+/** Changes the zoom while the image point at `anchor` stays where it is. */
+function zoomAt(view: View, nextZoom: number, anchor = { x: 0, y: 0 }): View {
+  const zoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+  const ratio = zoom / view.zoom;
+  return clampView({
+    zoom,
+    x: anchor.x - (anchor.x - view.x) * ratio,
+    y: anchor.y - (anchor.y - view.y) * ratio,
+  });
 }
 
 export function ComparisonSlider({
   originalUrl,
   cleanedUrl,
+  dimensions,
   watermarkRegion,
 }: ComparisonSliderProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [sliderPos, setSliderPos] = useState(50); // percentage 0..100
-  const [isDragging, setIsDragging] = useState(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<
+    { kind: "divider" } | { kind: "pan"; startX: number; startY: number; view: View } | null
+  >(null);
+  const [sliderPos, setSliderPos] = useState(50); // percentage of the viewport, 0..100
   const [isPeekingOriginal, setIsPeekingOriginal] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [view, setView] = useState<View>(FIT_VIEW);
   const [isPanning, setIsPanning] = useState(false);
-  const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
 
   // Keyboard shortcut: hold V or Space to peek original
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === "v" || e.key === "V" || e.code === "Space") {
-        if (!e.repeat) setIsPeekingOriginal(true);
-      }
+      // Ctrl+V / Cmd+V is paste
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const isSpace = e.code === "Space";
+      if (!isSpace && e.key.toLowerCase() !== "v") return;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      // Space activates a focused control
+      if (isSpace && target?.closest("button, a, [role=button], [role=slider]")) return;
+
+      e.preventDefault(); // Space would scroll the page, also while it repeats
+      setIsPeekingOriginal(true);
     };
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.key === "v" || e.key === "V" || e.code === "Space") {
-        setIsPeekingOriginal(false);
-      }
+      if (e.code === "Space" || e.key.toLowerCase() === "v") setIsPeekingOriginal(false);
     };
+    // The key-up is never delivered if the window loses focus while peeking
+    const handleBlur = () => setIsPeekingOriginal(false);
 
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", handleBlur);
     };
   }, []);
 
-  // Slider drag handling
-  const handleSliderMove = useCallback((clientX: number) => {
-    if (!containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const x = Math.max(0, Math.min(rect.width, clientX - rect.left));
-    const percent = (x / rect.width) * 100;
-    setSliderPos(percent);
-  }, []);
+  // React registers wheel listeners as passive, where preventDefault is ignored
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
 
-  const handlePointerDown = (e: React.PointerEvent) => {
-    setIsDragging(true);
-    handleSliderMove(e.clientX);
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    const handleWheel = (e: WheelEvent) => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      // Stop at fit when zooming out, then let the page scroll past the preview
+      const minZoom = Math.min(1, view.zoom);
+      const nextZoom = clamp(view.zoom - e.deltaY * 0.0015, minZoom, MAX_ZOOM);
+      if (nextZoom === view.zoom && !e.ctrlKey) return;
+
+      e.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const anchor = {
+        x: ((e.clientX - rect.left - rect.width / 2) / stage.offsetWidth) * 100,
+        y: ((e.clientY - rect.top - rect.height / 2) / stage.offsetHeight) * 100,
+      };
+      setView((prev) => zoomAt(prev, nextZoom, anchor));
+    };
+
+    viewport.addEventListener("wheel", handleWheel, { passive: false });
+    return () => viewport.removeEventListener("wheel", handleWheel);
+  }, [view.zoom]);
+
+  const moveDivider = (clientX: number) => {
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setSliderPos(clamp(((clientX - rect.left) / rect.width) * 100, 0, 100));
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
-    if (isDragging) {
-      handleSliderMove(e.clientX);
-    } else if (isPanning) {
-      const dx = e.clientX - dragStart.current.x;
-      const dy = e.clientY - dragStart.current.y;
-      setPan({
-        x: dragStart.current.panX + dx,
-        y: dragStart.current.panY + dy,
-      });
+  // At fit a drag anywhere moves the divider. Zoomed in, dragging the image
+  // pans it and the divider is moved by its own handle.
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const isOnDivider = (e.target as Element).closest("[data-divider]") !== null;
+
+    if (view.zoom <= 1 || isOnDivider) {
+      dragRef.current = { kind: "divider" };
+      moveDivider(e.clientX);
+    } else {
+      dragRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, view };
+      setIsPanning(true);
     }
   };
 
-  const handlePointerUp = (e: React.PointerEvent) => {
-    setIsDragging(false);
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const stage = stageRef.current;
+    if (!drag || !stage) return;
+
+    if (drag.kind === "divider") {
+      moveDivider(e.clientX);
+      return;
+    }
+    setView(
+      clampView({
+        zoom: drag.view.zoom,
+        x: drag.view.x + ((e.clientX - drag.startX) / stage.offsetWidth) * 100,
+        y: drag.view.y + ((e.clientY - drag.startY) / stage.offsetHeight) * 100,
+      }),
+    );
+  };
+
+  const endDrag = () => {
+    dragRef.current = null;
     setIsPanning(false);
-    try {
-      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore
-    }
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = e.deltaY * -0.0015;
-    setZoom((prev) => Math.max(0.5, Math.min(5, prev + delta)));
   };
 
   const resetView = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    setView(FIT_VIEW);
     setSliderPos(50);
   };
 
+  // Centres the watermark, with the divider running through it
   const focusWatermark = () => {
     if (!watermarkRegion) return;
-    setZoom(2.5);
-    setPan({ x: -100, y: -100 });
+    const centerX = (watermarkRegion.x + watermarkRegion.width / 2) / dimensions.width;
+    const centerY = (watermarkRegion.y + watermarkRegion.height / 2) / dimensions.height;
+    setView(
+      clampView({
+        zoom: FOCUS_ZOOM,
+        x: (0.5 - centerX) * 100 * FOCUS_ZOOM,
+        y: (0.5 - centerY) * 100 * FOCUS_ZOOM,
+      }),
+    );
+    setSliderPos(50);
   };
+
+  // Every layer uses the same box, so percentages inside it are image positions
+  const { zoom } = view;
+  const stageStyle: React.CSSProperties = {
+    width: `min(100%, ${dimensions.width}px, ${(MAX_PREVIEW_HEIGHT * dimensions.width) / dimensions.height}px)`,
+    aspectRatio: `${dimensions.width} / ${dimensions.height}`,
+    transform: `translate(${view.x}%, ${view.y}%) scale(${zoom})`,
+  };
+  const imageStyle: React.CSSProperties = { borderRadius: `${13 / zoom}px` };
+  const layerClass = "absolute inset-0 flex items-center justify-center pointer-events-none";
 
   return (
     <div className="relative flex flex-col w-full rounded-[22px] border-[1.5px] border-[#000000] bg-[#ffffff] overflow-hidden">
@@ -126,7 +220,7 @@ export function ComparisonSlider({
             <Button
               variant="outline"
               size="icon-xs"
-              onClick={() => setZoom((z) => Math.min(5, z + 0.25))}
+              onClick={() => setView((v) => zoomAt(v, v.zoom + 0.25))}
               title="Zoom in"
               className="bg-[#ffffff]"
             >
@@ -135,7 +229,7 @@ export function ComparisonSlider({
             <Button
               variant="outline"
               size="icon-xs"
-              onClick={() => setZoom((z) => Math.max(0.5, z - 0.25))}
+              onClick={() => setView((v) => zoomAt(v, v.zoom - 0.25))}
               title="Zoom out"
               className="bg-[#ffffff]"
             >
@@ -170,11 +264,14 @@ export function ComparisonSlider({
           <Button
             variant={isPeekingOriginal ? "default" : "outline"}
             size="xs"
-            onMouseDown={() => setIsPeekingOriginal(true)}
-            onMouseUp={() => setIsPeekingOriginal(false)}
-            onTouchStart={() => setIsPeekingOriginal(true)}
-            onTouchEnd={() => setIsPeekingOriginal(false)}
-            className="text-[11px] h-7 gap-1.5 font-mono"
+            onPointerDown={(e) => {
+              // Captured so that releasing outside the button still ends the peek
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setIsPeekingOriginal(true);
+            }}
+            onPointerUp={() => setIsPeekingOriginal(false)}
+            onPointerCancel={() => setIsPeekingOriginal(false)}
+            className="text-[11px] h-7 gap-1.5 font-mono touch-none"
           >
             <Eye className="h-3.5 w-3.5" />
             <span>Hold to peek original</span>
@@ -187,77 +284,97 @@ export function ComparisonSlider({
 
       {/* Main Viewport */}
       <div
-        ref={containerRef}
-        onWheel={handleWheel}
+        ref={viewportRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        className="relative flex h-[540px] w-full select-none items-center justify-center overflow-hidden bg-[#202020] cursor-crosshair"
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        className={`relative h-[540px] w-full select-none overflow-hidden bg-[#202020] ${
+          zoom <= 1
+            ? "cursor-crosshair touch-pan-y"
+            : `touch-none ${isPanning ? "cursor-grabbing" : "cursor-grab"}`
+        }`}
       >
+        {/* Cleaned image, right of the divider */}
         <div
-          className="relative max-h-full max-w-full transition-transform duration-75"
-          style={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-          }}
+          className={layerClass}
+          style={{ clipPath: `inset(0 0 0 ${isPeekingOriginal ? 100 : sliderPos}%)` }}
         >
-          {/* Base Layer: Cleaned Image */}
-          <img
-            src={cleanedUrl}
-            alt="Cleaned preview"
-            className="max-h-[500px] w-auto max-w-full object-contain pointer-events-none rounded-[13px]"
-            draggable={false}
-          />
-
-          {/* Overlay Layer: Original Image clipped by split-slider */}
-          <div
-            className="absolute inset-0 overflow-hidden pointer-events-none rounded-[13px]"
-            style={{
-              clipPath: isPeekingOriginal
-                ? "polygon(0 0, 100% 0, 100% 100%, 0 100%)"
-                : `polygon(0 0, ${sliderPos}% 0, ${sliderPos}% 100%, 0 100%)`,
-            }}
-          >
+          <div ref={stageRef} className="shrink-0" style={stageStyle}>
             <img
-              src={originalUrl}
-              alt="Original watermarked"
-              className="max-h-[500px] w-auto max-w-full object-contain pointer-events-none"
+              src={cleanedUrl}
+              alt="Cleaned preview"
+              className="h-full w-full"
+              style={imageStyle}
               draggable={false}
             />
           </div>
+        </div>
 
-          {/* Watermark Region Outline */}
-          {watermarkRegion && (
-            <div
-              className="absolute border-[1.5px] border-[#aafdc0] bg-[#aafdc0]/20 pointer-events-none rounded-[4px] transition-all"
-              style={{
-                left: `${watermarkRegion.x}px`,
-                top: `${watermarkRegion.y}px`,
-                width: `${watermarkRegion.width}px`,
-                height: `${watermarkRegion.height}px`,
-              }}
-            >
-              <span className="absolute -top-5 right-0 font-mono text-[9px] text-[#003d21] bg-[#aafdc0] px-1 py-0.5 rounded-[4px] border border-[#003d21]/30">
-                {watermarkRegion.width}×{watermarkRegion.height}
-              </span>
-            </div>
-          )}
+        {/* Original image, left of the divider */}
+        <div
+          className={layerClass}
+          style={{ clipPath: `inset(0 ${isPeekingOriginal ? 0 : 100 - sliderPos}% 0 0)` }}
+        >
+          <div className="shrink-0" style={stageStyle}>
+            <img
+              src={originalUrl}
+              alt="Original watermarked"
+              className="h-full w-full"
+              style={imageStyle}
+              draggable={false}
+            />
+          </div>
+        </div>
 
-          {/* Split Slider Divider Line & Handle */}
-          {!isPeekingOriginal && (
-            <div
-              className="absolute top-0 bottom-0 pointer-events-none"
-              style={{ left: `${sliderPos}%` }}
-            >
-              {/* Divider vertical rule: 2px solid white */}
-              <div className="absolute top-0 bottom-0 -left-[1px] w-[2px] bg-[#ffffff]" />
-
-              {/* Floating handle: 30px circular with black border and white fill */}
-              <div className="absolute top-1/2 -left-3.5 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full bg-[#ffffff] text-[#000000] border-[1.5px] border-[#000000] pointer-events-auto cursor-ew-resize hover:scale-110 active:scale-95 transition-transform">
-                <SplitSquareVertical className="h-3.5 w-3.5" />
+        {/* Watermark outline: drawn around the region and never over its pixels */}
+        {watermarkRegion && (
+          <div className={layerClass}>
+            <div className="relative shrink-0" style={stageStyle}>
+              <div
+                data-testid="watermark-outline"
+                className="absolute"
+                style={{
+                  left: `${(watermarkRegion.x / dimensions.width) * 100}%`,
+                  top: `${(watermarkRegion.y / dimensions.height) * 100}%`,
+                  width: `${(watermarkRegion.width / dimensions.width) * 100}%`,
+                  height: `${(watermarkRegion.height / dimensions.height) * 100}%`,
+                }}
+              >
+                {/* Undoes the zoom so the line and label keep their size on screen */}
+                <div
+                  className="absolute top-0 left-0 origin-top-left outline-[1.5px] outline-offset-2 outline-[#aafdc0]"
+                  style={{
+                    width: `${100 * zoom}%`,
+                    height: `${100 * zoom}%`,
+                    transform: `scale(${1 / zoom})`,
+                  }}
+                >
+                  <span className="absolute right-0 bottom-full mb-1.5 whitespace-nowrap font-mono text-[9px] text-[#003d21] bg-[#aafdc0] px-1 py-0.5 rounded-[4px] border border-[#003d21]/30">
+                    {watermarkRegion.width}×{watermarkRegion.height}
+                  </span>
+                </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
+
+        {/* Split Slider Divider Line & Handle, with a wider invisible grab area */}
+        {!isPeekingOriginal && (
+          <div
+            data-divider
+            className="absolute inset-y-0 w-6 -translate-x-1/2 cursor-ew-resize"
+            style={{ left: `${sliderPos}%` }}
+          >
+            {/* Divider vertical rule: 2px solid white */}
+            <div className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-[#ffffff]" />
+
+            {/* Floating handle: 28px circular with black border and white fill */}
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full bg-[#ffffff] text-[#000000] border-[1.5px] border-[#000000] hover:scale-110 active:scale-95 transition-transform">
+              <SplitSquareVertical className="h-3.5 w-3.5" />
+            </div>
+          </div>
+        )}
 
         {/* Labels: Before & After Pill Badges */}
         {!isPeekingOriginal && (

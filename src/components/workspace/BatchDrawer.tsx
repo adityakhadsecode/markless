@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
-import { Download, FileArchive, CheckCircle2, AlertTriangle, Loader2, Trash2, Plus, X } from "lucide-react";
+import { Download, FileArchive, CheckCircle2, AlertTriangle, Loader2, Trash2, Plus, X, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
@@ -30,6 +30,8 @@ interface BatchDrawerProps {
   onRemoveItem: (id: string) => void;
   onAddFiles?: (files: File[]) => void;
   isProcessing?: boolean;
+  /** True while added files are processed, but not during a single re-run */
+  isBatchRunning?: boolean;
 }
 
 export function BatchDrawer({
@@ -40,17 +42,20 @@ export function BatchDrawer({
   onRemoveItem,
   onAddFiles,
   isProcessing,
+  isBatchRunning,
 }: BatchDrawerProps) {
   const [isZipping, setIsZipping] = useState(false);
   const [autoDownloadZip, setAutoDownloadZip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const prevProcessingRef = useRef(false);
+  const wasBatchRunningRef = useRef(false);
 
   const cleanedCount = items.filter((i) => i.status === "completed").length;
   const skippedCount = items.filter((i) => i.status === "skipped").length;
+  const failedCount = items.filter((i) => i.status === "error").length;
   const completedCount = cleanedCount + skippedCount;
+  const finishedCount = completedCount + failedCount;
   const inProgressCount = items.filter((i) => i.status === "processing").length;
-  const progressPercent = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
+  const progressPercent = items.length > 0 ? Math.round((finishedCount / items.length) * 100) : 0;
 
   const downloadAllAsZip = useCallback(async () => {
     setIsZipping(true);
@@ -76,22 +81,28 @@ export function BatchDrawer({
   }, [items]);
 
   useEffect(() => {
-    if (prevProcessingRef.current && !isProcessing && items.length > 0) {
+    if (wasBatchRunningRef.current && !isBatchRunning && items.length > 0) {
       const skippedNote =
         skippedCount > 0 ? ` ${skippedCount} skipped (no watermark found), not in the ZIP.` : "";
+      const failedNote = failedCount > 0 ? ` ${failedCount} could not be processed.` : "";
       if (cleanedCount === 0 && skippedCount > 0) {
-        toast.info(`No watermark found in ${skippedCount} image${skippedCount === 1 ? "" : "s"}.`, {
+        toast.info(
+          `No watermark found in ${skippedCount} image${skippedCount === 1 ? "" : "s"}.${failedNote}`,
+          { duration: 8000 },
+        );
+      } else if (cleanedCount === 0 && failedCount > 0) {
+        toast.error(`${failedCount} image${failedCount === 1 ? "" : "s"} could not be processed.`, {
           duration: 8000,
         });
       } else if (cleanedCount > 0) {
         const cleanedLabel = `${cleanedCount} image${cleanedCount === 1 ? "" : "s"} cleaned.`;
         if (autoDownloadZip) {
           downloadAllAsZip();
-          toast.success(`Batch complete! ZIP downloaded, ${cleanedLabel}${skippedNote}`, {
+          toast.success(`Batch complete! ZIP downloaded, ${cleanedLabel}${skippedNote}${failedNote}`, {
             duration: 5000,
           });
         } else {
-          toast.success(`Batch complete! ${cleanedLabel}${skippedNote}`, {
+          toast.success(`Batch complete! ${cleanedLabel}${skippedNote}${failedNote}`, {
             action: {
               label: "Download ZIP",
               onClick: () => downloadAllAsZip(),
@@ -101,8 +112,8 @@ export function BatchDrawer({
         }
       }
     }
-    prevProcessingRef.current = !!isProcessing;
-  }, [isProcessing, autoDownloadZip, items, cleanedCount, skippedCount, downloadAllAsZip]);
+    wasBatchRunningRef.current = !!isBatchRunning;
+  }, [isBatchRunning, autoDownloadZip, items, cleanedCount, skippedCount, failedCount, downloadAllAsZip]);
 
   if (items.length === 0) return null;
 
@@ -190,7 +201,7 @@ export function BatchDrawer({
       </div>
 
       {/* Progress Bar */}
-      {completedCount < items.length && (
+      {finishedCount < items.length && (
         <div className="flex flex-col gap-1.5">
           <div className="flex justify-between font-mono text-xs text-[#5a5a4f]">
             <span>Processing Queue</span>
@@ -223,6 +234,10 @@ export function BatchDrawer({
                 src={item.cleanedUrl || item.originalUrl}
                 alt={item.name}
                 className="h-full w-full object-cover"
+                // Unreadable file: the status icon and name say enough
+                onError={(e) => {
+                  e.currentTarget.style.visibility = "hidden";
+                }}
               />
 
               {/* Status overlay badge */}
@@ -232,6 +247,9 @@ export function BatchDrawer({
                 )}
                 {item.status === "skipped" && (
                   <AlertTriangle className="h-3.5 w-3.5 text-[#3f0929] bg-[#ffc0e6] rounded-full" />
+                )}
+                {item.status === "error" && (
+                  <XCircle className="h-3.5 w-3.5 text-red-700 bg-red-50 rounded-full" />
                 )}
                 {item.status === "processing" && (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#000000] bg-[#ffffff] rounded-full" />

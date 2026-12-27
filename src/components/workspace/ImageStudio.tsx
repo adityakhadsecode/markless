@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useCallback, useRef } from "react";
-import { Download, RefreshCw, Upload, Image as ImageIcon, Sliders } from "lucide-react";
+import { AlertTriangle, Download, RefreshCw, Sliders, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MediaDropzone } from "./MediaDropzone";
 import { ComparisonSlider } from "./ComparisonSlider";
@@ -12,11 +13,68 @@ import { processImageData } from "@/lib/watermark/engine";
 import type { ProcessOptions, ProcessResult } from "@/lib/watermark/types";
 import { DEFAULT_PROCESS_OPTIONS } from "@/lib/watermark/types";
 
+/** Decodes, cleans and re-encodes one image. Errors carry a message for the user. */
+async function processFile(
+  file: File,
+  opts: ProcessOptions,
+): Promise<{ cleanedUrl: string; blob: Blob; result: ProcessResult; width: number; height: number }> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () =>
+        reject(new Error("This file could not be opened as an image. It may be damaged."));
+      image.src = objectUrl;
+    });
+
+    try {
+      const width = img.naturalWidth;
+      const height = img.naturalHeight;
+
+      // Create canvas matching image dimensions
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("Failed to create canvas 2D context");
+
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, width, height);
+
+      // Apply mathematical reverse alpha blending
+      const result = processImageData(imageData, opts);
+
+      // Write restored pixels back to canvas
+      ctx.putImageData(imageData, 0, 0);
+
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      if (!blob) throw new Error("Failed to export canvas blob");
+
+      return { cleanedUrl: URL.createObjectURL(blob), blob, result, width, height };
+    } catch (cause) {
+      // Mostly canvas or memory limits, which browsers report in many ways
+      throw new Error(
+        "This image could not be processed. It may be too large for this browser.",
+        { cause },
+      );
+    }
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 export function ImageStudio() {
   const [items, setItems] = useState<BatchItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [options, setOptions] = useState<ProcessOptions>(DEFAULT_PROCESS_OPTIONS);
-  const [isProcessing, setIsProcessing] = useState(false);
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
+  const [isRerunning, setIsRerunning] = useState(false);
+  const isProcessing = isBatchRunning || isRerunning;
   const [showTuning, setShowTuning] = useState(false);
 
   // Ids still in the queue. Async work checks this so that a result for an item
@@ -29,70 +87,11 @@ export function ImageStudio() {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...changes } : item)));
   }, []);
 
-  // Process a single image file
-  const processFile = useCallback(
-    async (file: File, opts: ProcessOptions): Promise<{
-      cleanedUrl: string;
-      blob: Blob;
-      result: ProcessResult;
-      width: number;
-      height: number;
-    }> => {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        const objectUrl = URL.createObjectURL(file);
-
-        img.onload = () => {
-          const width = img.naturalWidth;
-          const height = img.naturalHeight;
-
-          // Create canvas matching image dimensions
-          const canvas = document.createElement("canvas");
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext("2d", { willReadFrequently: true });
-          if (!ctx) {
-            URL.revokeObjectURL(objectUrl);
-            return reject(new Error("Failed to create canvas 2D context"));
-          }
-
-          ctx.drawImage(img, 0, 0);
-          const imageData = ctx.getImageData(0, 0, width, height);
-
-          // Apply mathematical reverse alpha blending
-          const result = processImageData(imageData, opts);
-
-          // Write restored pixels back to canvas
-          ctx.putImageData(imageData, 0, 0);
-
-          canvas.toBlob(
-            (blob) => {
-              URL.revokeObjectURL(objectUrl);
-              if (!blob) return reject(new Error("Failed to export canvas blob"));
-              const cleanedUrl = URL.createObjectURL(blob);
-              resolve({ cleanedUrl, blob, result, width, height });
-            },
-            "image/png",
-            1.0,
-          );
-        };
-
-        img.onerror = () => {
-          URL.revokeObjectURL(objectUrl);
-          reject(new Error("Failed to load image element"));
-        };
-
-        img.src = objectUrl;
-      });
-    },
-    [],
-  );
-
   // Handle newly selected/dropped files
   const handleFilesSelected = async (files: File[]) => {
     if (files.length === 0) return;
     activeRunsRef.current++;
-    setIsProcessing(true);
+    setIsBatchRunning(true);
 
     const newItems: BatchItem[] = files.map((file, idx) => ({
       id: `${Date.now()}-${idx}-${file.name}`,
@@ -137,7 +136,7 @@ export function ImageStudio() {
           });
         } catch (err) {
           console.error("Processing failed for", file.name, err);
-          updateItem(id, { status: "error", error: String(err) });
+          updateItem(id, { status: "error", error: errorMessage(err) });
         }
       }
     };
@@ -146,7 +145,7 @@ export function ImageStudio() {
     await Promise.all(workerPool);
 
     activeRunsRef.current--;
-    if (activeRunsRef.current === 0) setIsProcessing(false);
+    if (activeRunsRef.current === 0) setIsBatchRunning(false);
   };
 
   // Re-process active item when tuning options change
@@ -154,8 +153,7 @@ export function ImageStudio() {
 
   const reprocessActiveItem = useCallback(async () => {
     if (!activeItem) return;
-    activeRunsRef.current++;
-    setIsProcessing(true);
+    setIsRerunning(true);
 
     try {
       // Fetch original blob
@@ -178,14 +176,18 @@ export function ImageStudio() {
         status: result.status === "removed" ? "completed" : "skipped",
         result,
         dimensions: { width, height },
+        error: undefined,
       });
     } catch (err) {
       console.error("Reprocessing failed", err);
+      // The previous result, if there is one, is still valid and stays on screen
+      if (liveIdsRef.current.has(activeItem.id)) {
+        toast.error(`Could not re-run ${activeItem.name}. ${errorMessage(err)}`);
+      }
     } finally {
-      activeRunsRef.current--;
-      if (activeRunsRef.current === 0) setIsProcessing(false);
+      setIsRerunning(false);
     }
-  }, [activeItem, options, processFile, updateItem]);
+  }, [activeItem, options, updateItem]);
 
   // Download active restored file
   const downloadActive = () => {
@@ -239,7 +241,7 @@ export function ImageStudio() {
               dimensions={activeItem?.dimensions ?? null}
             />
 
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -281,12 +283,30 @@ export function ImageStudio() {
           {/* Main Comparison Stage */}
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 items-start">
             <div className={`${showTuning ? "lg:col-span-3" : "lg:col-span-4"} flex flex-col gap-4`}>
-              {activeItem && activeItem.cleanedUrl ? (
+              {activeItem?.cleanedUrl && activeItem.dimensions ? (
                 <ComparisonSlider
                   originalUrl={activeItem.originalUrl}
                   cleanedUrl={activeItem.cleanedUrl}
+                  dimensions={activeItem.dimensions}
                   watermarkRegion={activeItem.result?.region}
                 />
+              ) : activeItem?.status === "error" ? (
+                <div
+                  role="alert"
+                  className="flex h-[480px] w-full flex-col items-center justify-center gap-3 rounded-[22px] border-[1.5px] border-[#000000] bg-[#ffffff] p-6 text-center"
+                >
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full border border-[#3f0929]/40 bg-[#ffc0e6] text-[#3f0929]">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  <p className="max-w-full truncate font-mono text-sm font-semibold text-[#000000]">
+                    {activeItem.name}
+                  </p>
+                  <p className="max-w-md text-sm text-[#5a5a4f]">{activeItem.error}</p>
+                  <Button variant="outline" size="sm" onClick={() => handleRemoveItem(activeItem.id)}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove image
+                  </Button>
+                </div>
               ) : (
                 <div className="flex h-[480px] w-full items-center justify-center rounded-xl border border-white/[0.08] bg-card">
                   <div className="flex flex-col items-center gap-2 text-muted-foreground text-xs">
@@ -325,6 +345,7 @@ export function ImageStudio() {
             onRemoveItem={handleRemoveItem}
             onAddFiles={handleFilesSelected}
             isProcessing={isProcessing}
+            isBatchRunning={isBatchRunning}
           />
         </div>
       )}

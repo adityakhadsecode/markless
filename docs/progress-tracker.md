@@ -128,6 +128,12 @@
   - Restored the MIT notice and attribution for `allenk/GeminiWatermarkTool` in the masks, generator, ported modules and README, and added `public/third-party-notices.txt` so the notice ships with the site.
   - Added `npm test` (`tests/*.test.ts` and `scripts/test-engine.mjs`).
   - Known limits: no genuine V2 image is in the repository, so V2 is only verified with stamped images. Clean images can still be altered occasionally (about 0.7% in the test above).
+- [x] **Preview Bug Fixes (Image Studio, Video Tuner)**:
+  - `ComparisonSlider.tsx`: The divider lives in viewport coordinates, so it follows the cursor and stays reachable at any zoom. Image layers and the watermark outline share one box sized from the full-resolution dimensions, so the outline sits on the watermark. "Focus watermark" centres it with the divider running through it.
+  - Dragging pans the image when zoomed in. Wheel zoom keeps the point under the cursor and lets the page scroll once the image is back at fit. `Space` no longer scrolls the page and `Ctrl+V` no longer triggers a peek.
+  - `ImageStudio.tsx`: Unreadable or failed images show the reason instead of an endless spinner, and a failed pixel read no longer hangs the queue. Re-running one image no longer announces a finished batch or downloads the ZIP again.
+  - `VideoStudio.tsx`: Only the selected video's frame reaches the tuner. Thumbnails loading in the background used to replace it.
+  - Verified in Chromium with mouse, wheel, keyboard and touch input.
 
 ---
 
