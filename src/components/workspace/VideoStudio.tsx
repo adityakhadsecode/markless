@@ -54,14 +54,20 @@ export function VideoStudio() {
 
   const activeItem = items.find((i) => i.id === activeId) || items[0] || null;
 
+  // The item the tuner should show. Frames load concurrently, also for the
+  // thumbnails, so only the frame of this item may reach the tuner.
+  const tunerItemIdRef = useRef<string | null>(null);
+
   // Helper to load preview frame for a video item
   const loadPreviewForItem = useCallback(
-    async (file: File) => {
+    async ({ id, file }: Pick<VideoBatchItem, "id" | "file">) => {
       try {
         const [f, bg] = await Promise.all([grabPreviewFrame(file), getSparkleImage()]);
-        setActiveFrame(f);
-        setSparkleImg(bg);
-        setBaseBox(getVeoWatermark(f.width, f.height));
+        if (tunerItemIdRef.current === id) {
+          setActiveFrame(f);
+          setSparkleImg(bg);
+          setBaseBox(getVeoWatermark(f.width, f.height));
+        }
 
         // Create small thumbnail for list
         const thumbCanvas = document.createElement("canvas");
@@ -80,6 +86,11 @@ export function VideoStudio() {
         return { frame: f, thumbUrl: null };
       } catch (err) {
         console.error("Failed to extract preview frame:", err);
+        // Do not leave the previous video's frame under this video's name
+        if (tunerItemIdRef.current === id) {
+          setActiveFrame(null);
+          setBaseBox(null);
+        }
         return { frame: null, thumbUrl: null };
       }
     },
@@ -109,11 +120,12 @@ export function VideoStudio() {
     const firstNew = newItems[0];
     if (!activeId) {
       setActiveId(firstNew.id);
+      tunerItemIdRef.current = firstNew.id;
     }
 
     // Load preview frame for the active item
     const previewTarget = !activeId ? firstNew : items.find((i) => i.id === activeId) || firstNew;
-    const { frame, thumbUrl } = await loadPreviewForItem(previewTarget.file);
+    const { frame, thumbUrl } = await loadPreviewForItem(previewTarget);
 
     if (thumbUrl) {
       setItems((prev) =>
@@ -124,7 +136,7 @@ export function VideoStudio() {
     // Generate thumbnails in background for other files
     for (const item of newItems) {
       if (item.id !== previewTarget.id) {
-        loadPreviewForItem(item.file).then(({ frame: f, thumbUrl: t }) => {
+        loadPreviewForItem(item).then(({ frame: f, thumbUrl: t }) => {
           if (t) {
             setItems((prev) =>
               prev.map((i) => (i.id === item.id ? { ...i, previewThumbnailUrl: t, width: f?.width, height: f?.height } : i)),
@@ -138,13 +150,9 @@ export function VideoStudio() {
   // Switch active item for tuning / preview
   const handleSelectActive = async (id: string) => {
     setActiveId(id);
+    tunerItemIdRef.current = id;
     const item = items.find((i) => i.id === id);
-    if (!item) return;
-
-    const { frame } = await loadPreviewForItem(item.file);
-    if (frame) {
-      setBaseBox(getVeoWatermark(frame.width, frame.height));
-    }
+    if (item) await loadPreviewForItem(item);
   };
 
   // Process all queued pending videos sequentially
@@ -212,6 +220,7 @@ export function VideoStudio() {
         handleSelectActive(remaining[0].id);
       } else {
         setActiveId(null);
+        tunerItemIdRef.current = null;
         setActiveFrame(null);
         setBaseBox(null);
       }
@@ -225,6 +234,7 @@ export function VideoStudio() {
     });
     setItems([]);
     setActiveId(null);
+    tunerItemIdRef.current = null;
     setActiveFrame(null);
     setBaseBox(null);
     setError(null);
