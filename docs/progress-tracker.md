@@ -134,6 +134,15 @@
   - `ImageStudio.tsx`: Unreadable or failed images show the reason instead of an endless spinner, and a failed pixel read no longer hangs the queue. Re-running one image no longer announces a finished batch or downloads the ZIP again.
   - `VideoStudio.tsx`: Only the selected video's frame reaches the tuner. Thumbnails loading in the background used to replace it.
   - Verified in Chromium with mouse, wheel, keyboard and touch input.
+- [x] **Video Bug Fixes (Video Studio)**:
+  - `video/detect.ts`: Videos are checked for a watermark before anything is exported. Frames are averaged so the moving scene fades and the watermark stays, then tested with the image detector's overlay fit at several sizes and at the measured strength. Videos without one are marked as skipped, left out of the ZIP, and can be processed anyway.
+  - Changing the tuner after an export offers "Re-export" per video and for the whole queue. While new videos are waiting, finished ones are left alone.
+  - `VideoComparePlayer.tsx`: "Compare Original" keeps the position and keeps playing, and the play button follows the player's real state.
+  - Missing sound, unreadable previews and failed videos are shown on the video and counted in the completion message. Failed videos can be retried.
+  - `video/engine.ts` releases the decoder and encoder on every path and no longer leaks an object URL per export.
+  - Verified in Chromium with real exports: stamped clips, clips whose audio MP4 cannot hold, a damaged file, and one genuine 720x1280 Veo clip (found with 0.99 confidence, all frames and sound kept).
+  - Measured on 68 fresh compressed test clips per case (real photos, panning and still): no centred watermark was missed at strengths 0.4 to 0.85 and sizes 44px to 53px at 720p. 3 clean clips were wrongly flagged, mostly still scenes.
+  - Known limits: only one genuine Veo clip was available. Audio that MP4 cannot hold is reported, not converted. Images that were resized after download are not detected: a genuine V2 image was skipped at 2000x1091 and detected once scaled back to 2816x1536.
 
 ---
 

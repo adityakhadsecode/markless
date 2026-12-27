@@ -28,7 +28,9 @@ Open [Markless](https://adityakhadsecode.github.io/markless/) in your browser. C
   - **Offset X & Y**
   - **Veo (Default Inset) & Classic Corner Presets**
 - **Hardware-Accelerated WebCodecs**: Powered by `mediabunny` for fast H.264 frame decoding and encoding directly on your GPU/CPU.
-- **Lossless Audio Passthrough**: Audio streams pass directly through without lossy re-encoding (`-c:a copy` equivalent).
+- **Lossless Audio Passthrough**: Audio streams pass directly through without lossy re-encoding (`-c:a copy` equivalent). If the audio cannot be copied to MP4, the export is marked as missing its sound.
+- **Watermark Check**: Videos without a watermark at the tuner's position are skipped and left unchanged. "Process anyway" overrides this.
+- **Re-export**: Changing the tuner after an export offers the video again with the new settings.
 
 ### 100% Client-Side Privacy
 - Zero server endpoints. All pixel manipulation, decoding, and encoding run entirely within your local browser sandbox.

@@ -29,11 +29,13 @@ import {
 const MIN_ALPHA_GRADIENT_SQ = 1e-5;
 /** 8-bit slack for lossy compression when testing for impossible pixels. */
 const IMPOSSIBLE_PIXEL_TOLERANCE = 10;
-interface OverlayFit {
+export interface OverlayFit {
   /** Signed correlation 0..1 between image edges and the edges the logo would add */
   edgeFit: number;
   /** 0..1: how consistent the pixels are with the logo having been blended in */
   plausibility: number;
+  /** Measured logo strength relative to the given alpha map; ~1 for a real one */
+  strength: number;
   /** Best top-left position, in image coordinates */
   x: number;
   y: number;
@@ -57,7 +59,7 @@ function ramp(value: number, zeroAt: number, oneAt: number): number {
  * @param expected - Expected logo top-left, in image coordinates
  * @param snap - Search radius around the expected position
  */
-function fitOverlay(
+export function fitOverlay(
   rgba: Uint8ClampedArray,
   imageWidth: number,
   gray: FloatMat,
@@ -149,7 +151,13 @@ function fitOverlay(
     // On near-white the overlay adds only a few levels, too few to tell from noise
     ramp(best.headroom, 0.015, 0.035);
 
-  return { edgeFit: Math.max(0, best.edgeFit), plausibility, x: best.x, y: best.y };
+  return {
+    edgeFit: Math.max(0, best.edgeFit),
+    plausibility,
+    strength: best.strength,
+    x: best.x,
+    y: best.y,
+  };
 }
 
 /**

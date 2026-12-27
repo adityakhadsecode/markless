@@ -1,38 +1,36 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
-import {
-  Download,
-  RefreshCw,
-  Play,
-  Pause,
-  RotateCcw,
-  CheckCircle2,
-  ShieldAlert,
-  Film,
-  Sliders,
-} from "lucide-react";
+import React, { useState, useRef, useCallback } from "react";
+import { AlertTriangle, CheckCircle2, Download, Film, RefreshCw, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import { MediaDropzone } from "./MediaDropzone";
+import { VideoComparePlayer } from "./VideoComparePlayer";
 import { VideoTuner } from "./VideoTuner";
 import { VideoBatchDrawer, type VideoBatchItem } from "./VideoBatchDrawer";
 import { grabPreviewFrame, getSparkleImage, processVeoVideo } from "@/lib/video/engine";
 import { getVeoWatermark, VIDEO_DEFAULTS } from "@/lib/video/config";
-import type {
-  VideoProcessResult,
-  VideoProgress,
-  VideoTunerSettings,
-  VideoWatermarkBox,
-} from "@/lib/video/types";
+import type { VideoProgress, VideoTunerSettings, VideoWatermarkBox } from "@/lib/video/types";
+
+const AUDIO_LOST_WARNING =
+  "The sound is missing or incomplete: this video's audio could not be copied to MP4.";
+
+function isSameSettings(a: VideoTunerSettings, b: VideoTunerSettings): boolean {
+  return (
+    a.gain === b.gain &&
+    a.sizeScale === b.sizeScale &&
+    a.offsetX === b.offsetX &&
+    a.offsetY === b.offsetY
+  );
+}
 
 export function VideoStudio() {
   const [items, setItems] = useState<VideoBatchItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  // True while the queue runs, but not while a single video is re-exported
+  const [isBatchRunning, setIsBatchRunning] = useState(false);
   const [globalProgress, setGlobalProgress] = useState<VideoProgress | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   // Tuner & preview frame state (associated with activeId)
   const [activeFrame, setActiveFrame] = useState<{
@@ -44,15 +42,26 @@ export function VideoStudio() {
   const [baseBox, setBaseBox] = useState<VideoWatermarkBox | null>(null);
   const [settings, setSettings] = useState<VideoTunerSettings>({ ...VIDEO_DEFAULTS });
 
-  // Player state for active item
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [showOriginal, setShowOriginal] = useState(false);
+  // Ids still in the queue, so that a video removed mid-run is not processed
+  const liveIdsRef = useRef(new Set<string>());
 
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const updateItem = useCallback((id: string, changes: Partial<VideoBatchItem>) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+  }, []);
 
   const activeItem = items.find((i) => i.id === activeId) || items[0] || null;
+
+  // The settings are shared by all videos. Changing them for a new video must not
+  // redo finished exports, so those are only offered once nothing else is waiting.
+  const isStale = (item: VideoBatchItem) =>
+    item.appliedSettings !== undefined && !isSameSettings(item.appliedSettings, settings);
+  const waiting = items.filter(
+    (i) => i.status === "pending" || (i.status === "skipped" && isStale(i)),
+  );
+  const staleExports = items.filter((i) => i.status === "completed" && isStale(i));
+  const failed = items.filter((i) => i.status === "error");
+  const isReexport = waiting.length === 0 && staleExports.length > 0;
+  const nextRun = isReexport ? staleExports : [...waiting, ...failed];
 
   // The item the tuner should show. Frames load concurrently, also for the
   // thumbnails, so only the frame of this item may reach the tuner.
@@ -74,33 +83,33 @@ export function VideoStudio() {
         const thumbScale = Math.min(1, 160 / f.width);
         thumbCanvas.width = Math.round(f.width * thumbScale);
         thumbCanvas.height = Math.round(f.height * thumbScale);
-        const tctx = thumbCanvas.getContext("2d");
-        if (tctx) {
-          const off = document.createElement("canvas");
-          off.width = f.width;
-          off.height = f.height;
-          off.getContext("2d")?.putImageData(f.imageData, 0, 0);
-          tctx.drawImage(off, 0, 0, thumbCanvas.width, thumbCanvas.height);
-          return { frame: f, thumbUrl: thumbCanvas.toDataURL("image/jpeg", 0.7) };
-        }
-        return { frame: f, thumbUrl: null };
+        const off = document.createElement("canvas");
+        off.width = f.width;
+        off.height = f.height;
+        off.getContext("2d")?.putImageData(f.imageData, 0, 0);
+        thumbCanvas.getContext("2d")?.drawImage(off, 0, 0, thumbCanvas.width, thumbCanvas.height);
+        updateItem(id, {
+          previewThumbnailUrl: thumbCanvas.toDataURL("image/jpeg", 0.7),
+          previewFailed: false,
+          width: f.width,
+          height: f.height,
+        });
       } catch (err) {
         console.error("Failed to extract preview frame:", err);
+        updateItem(id, { previewFailed: true });
         // Do not leave the previous video's frame under this video's name
         if (tunerItemIdRef.current === id) {
           setActiveFrame(null);
           setBaseBox(null);
         }
-        return { frame: null, thumbUrl: null };
       }
     },
-    [],
+    [updateItem],
   );
 
   // Handle files selected or dropped
   const handleFilesSelected = async (files: File[]) => {
     if (files.length === 0) return;
-    setError(null);
 
     const newItems: VideoBatchItem[] = files.map((file, idx) => ({
       id: `${Date.now()}-${idx}-${file.name}`,
@@ -114,37 +123,19 @@ export function VideoStudio() {
       previewThumbnailUrl: null,
     }));
 
+    newItems.forEach((item) => liveIdsRef.current.add(item.id));
     setItems((prev) => [...prev, ...newItems]);
 
     // Set first newly added item as active if none is active
-    const firstNew = newItems[0];
+    const [firstNew, ...others] = newItems;
     if (!activeId) {
       setActiveId(firstNew.id);
       tunerItemIdRef.current = firstNew.id;
     }
 
-    // Load preview frame for the active item
-    const previewTarget = !activeId ? firstNew : items.find((i) => i.id === activeId) || firstNew;
-    const { frame, thumbUrl } = await loadPreviewForItem(previewTarget);
-
-    if (thumbUrl) {
-      setItems((prev) =>
-        prev.map((i) => (i.id === previewTarget.id ? { ...i, previewThumbnailUrl: thumbUrl, width: frame?.width, height: frame?.height } : i)),
-      );
-    }
-
-    // Generate thumbnails in background for other files
-    for (const item of newItems) {
-      if (item.id !== previewTarget.id) {
-        loadPreviewForItem(item).then(({ frame: f, thumbUrl: t }) => {
-          if (t) {
-            setItems((prev) =>
-              prev.map((i) => (i.id === item.id ? { ...i, previewThumbnailUrl: t, width: f?.width, height: f?.height } : i)),
-            );
-          }
-        });
-      }
-    }
+    // The tuner's frame first, then the other thumbnails in the background
+    await loadPreviewForItem(firstNew);
+    others.forEach((item) => void loadPreviewForItem(item));
   };
 
   // Switch active item for tuning / preview
@@ -155,57 +146,78 @@ export function VideoStudio() {
     if (item) await loadPreviewForItem(item);
   };
 
-  // Process all queued pending videos sequentially
-  const handleProcessAll = async () => {
-    if (isProcessing || items.length === 0) return;
+  // Process videos sequentially, all with the settings the run started with
+  const runVideos = async (
+    targets: VideoBatchItem[],
+    { isBatch, force = false }: { isBatch: boolean; force?: boolean },
+  ) => {
+    if (isProcessing || targets.length === 0) return;
     setIsProcessing(true);
-    setError(null);
+    setIsBatchRunning(isBatch);
 
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
-      if (item.status === "completed") continue;
-
-      setItems((prev) =>
-        prev.map((it) => (it.id === item.id ? { ...it, status: "processing", progressPercent: 0 } : it)),
-      );
+    for (const { id, name, file, cleanedUrl: previousUrl } of targets) {
+      if (!liveIdsRef.current.has(id)) continue;
+      updateItem(id, { status: "processing", progressPercent: 0, error: undefined });
 
       try {
-        const res = await processVeoVideo(item.file, { settings }, (p) => {
-          setGlobalProgress(p);
-          setItems((prev) =>
-            prev.map((it) => (it.id === item.id ? { ...it, progressPercent: p.percent } : it)),
-          );
-        });
-
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id
-              ? {
-                  ...it,
-                  status: "completed",
-                  cleanedUrl: res.cleanedUrl,
-                  cleanedBlob: res.cleanedBlob,
-                  progressPercent: 100,
-                  durationSeconds: res.durationSeconds,
-                  totalFrames: res.totalFrames,
-                }
-              : it,
-          ),
+        const res = await processVeoVideo(
+          file,
+          // An earlier export means the watermark was already found or confirmed
+          { settings, force: force || previousUrl !== null },
+          (p) => {
+            setGlobalProgress(p);
+            updateItem(id, { progressPercent: p.percent });
+          },
         );
+
+        if (!liveIdsRef.current.has(id)) {
+          // Removed while it was being exported
+          if (res.status === "removed") URL.revokeObjectURL(res.cleanedUrl);
+          continue;
+        }
+
+        if (res.status === "skipped") {
+          updateItem(id, {
+            status: "skipped",
+            appliedSettings: settings,
+            durationSeconds: res.durationSeconds,
+          });
+          continue;
+        }
+
+        if (previousUrl) URL.revokeObjectURL(previousUrl);
+        updateItem(id, {
+          status: "completed",
+          appliedSettings: settings,
+          cleanedUrl: res.cleanedUrl,
+          cleanedBlob: res.cleanedBlob,
+          progressPercent: 100,
+          durationSeconds: res.durationSeconds,
+          totalFrames: res.totalFrames,
+          warning: res.audio === "lost" ? AUDIO_LOST_WARNING : undefined,
+        });
       } catch (err) {
-        console.error(`Error processing video ${item.name}:`, err);
+        console.error(`Error processing video ${name}:`, err);
         const message = err instanceof Error ? err.message : String(err);
-        setItems((prev) =>
-          prev.map((it) =>
-            it.id === item.id ? { ...it, status: "error", error: message } : it,
-          ),
+        updateItem(
+          id,
+          previousUrl
+            ? { status: "completed", error: `Re-export failed, the earlier one was kept. ${message}` }
+            : { status: "error", error: message },
         );
       }
     }
 
     setIsProcessing(false);
+    setIsBatchRunning(false);
     setGlobalProgress(null);
   };
+
+  const handleRunQueue = () => runVideos(nextRun, { isBatch: true });
+
+  // Re-export, retry, or process a skipped video anyway
+  const handleRunItem = (item: VideoBatchItem) =>
+    runVideos([item], { isBatch: false, force: item.status === "skipped" });
 
   const handleRemoveItem = (id: string) => {
     const item = items.find((i) => i.id === id);
@@ -213,6 +225,7 @@ export function VideoStudio() {
       URL.revokeObjectURL(item.originalUrl);
       if (item.cleanedUrl) URL.revokeObjectURL(item.cleanedUrl);
     }
+    liveIdsRef.current.delete(id);
     setItems((prev) => prev.filter((i) => i.id !== id));
     if (activeId === id) {
       const remaining = items.filter((i) => i.id !== id);
@@ -232,41 +245,14 @@ export function VideoStudio() {
       URL.revokeObjectURL(item.originalUrl);
       if (item.cleanedUrl) URL.revokeObjectURL(item.cleanedUrl);
     });
+    liveIdsRef.current.clear();
     setItems([]);
     setActiveId(null);
     tunerItemIdRef.current = null;
     setActiveFrame(null);
     setBaseBox(null);
-    setError(null);
     setGlobalProgress(null);
     setSettings({ ...VIDEO_DEFAULTS });
-  };
-
-  // Video player controls
-  const togglePlay = () => {
-    if (!videoRef.current) return;
-    if (isPlaying) {
-      videoRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      videoRef.current.play();
-      setIsPlaying(true);
-    }
-  };
-
-  const handleTimeUpdate = () => {
-    if (videoRef.current) {
-      setCurrentTime(videoRef.current.currentTime);
-      setDuration(videoRef.current.duration || 0);
-    }
-  };
-
-  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const time = parseFloat(e.target.value);
-    if (videoRef.current) {
-      videoRef.current.currentTime = time;
-      setCurrentTime(time);
-    }
   };
 
   const downloadActiveCleanVideo = () => {
@@ -323,8 +309,8 @@ export function VideoStudio() {
               <Button
                 variant="default"
                 size="sm"
-                onClick={handleProcessAll}
-                disabled={isProcessing || items.every((i) => i.status === "completed")}
+                onClick={handleRunQueue}
+                disabled={isProcessing || nextRun.length === 0}
                 className="text-xs bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 h-8 rounded-[13px] font-mono"
               >
                 {isProcessing ? (
@@ -332,7 +318,13 @@ export function VideoStudio() {
                 ) : (
                   <Film className="h-3.5 w-3.5" />
                 )}
-                <span>{isProcessing ? "Processing queue..." : "Process all videos"}</span>
+                <span>
+                  {isProcessing
+                    ? "Processing queue..."
+                    : isReexport
+                      ? `Re-export ${nextRun.length} video${nextRun.length === 1 ? "" : "s"}`
+                      : "Process all videos"}
+                </span>
               </Button>
 
               {activeItem?.cleanedUrl && (
@@ -368,69 +360,26 @@ export function VideoStudio() {
             </div>
           )}
 
-          {error && (
-            <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs text-red-400">
-              <ShieldAlert className="h-4 w-4" />
-              <span>{error}</span>
-            </div>
-          )}
-
           {/* If active item has finished processing, show video player comparison */}
           {activeItem?.status === "completed" && activeItem.cleanedUrl && (
-            <div className="relative flex flex-col rounded-[22px] border-[1.5px] border-[#000000] bg-[#ffffff] overflow-hidden">
-              <div className="relative flex h-[480px] w-full items-center justify-center bg-[#202020]">
-                <video
-                  ref={videoRef}
-                  src={showOriginal ? activeItem.originalUrl : activeItem.cleanedUrl}
-                  onTimeUpdate={handleTimeUpdate}
-                  onEnded={() => setIsPlaying(false)}
-                  className="max-h-full max-w-full object-contain"
-                  playsInline
-                  controls={false}
-                />
+            <VideoComparePlayer
+              key={activeItem.cleanedUrl}
+              originalUrl={activeItem.originalUrl}
+              cleanedUrl={activeItem.cleanedUrl}
+            />
+          )}
 
-                {/* Overlay Label */}
-                <div className="absolute top-4 left-4 rounded-full bg-[#202020] text-[#f8f9eb] border-[1.5px] border-[#c0c2a9] px-3.5 py-1 font-mono text-[10px] tracking-wider uppercase">
-                  {showOriginal ? "ORIGINAL (WATERMARKED)" : "CLEANED (WATERMARK REMOVED)"}
-                </div>
-              </div>
-
-              {/* Video Controls Bar */}
-              <div className="flex flex-col gap-2 border-t-[1.5px] border-[#c0c2a9] bg-[#edeee1] p-3.5">
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="icon-xs"
-                    onClick={togglePlay}
-                    className="text-[#000000] bg-[#ffffff]"
-                  >
-                    {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                  </Button>
-
-                  <input
-                    type="range"
-                    min={0}
-                    max={duration || 1}
-                    step={0.01}
-                    value={currentTime}
-                    onChange={handleSeek}
-                    className="w-full h-2 accent-[#202020] cursor-pointer bg-[#ffffff] rounded-full border border-[#c0c2a9]"
-                  />
-
-                  <span className="font-mono text-xs text-[#5a5a4f] whitespace-nowrap">
-                    {currentTime.toFixed(1)}s / {duration.toFixed(1)}s
-                  </span>
-
-                  <Button
-                    variant={showOriginal ? "default" : "outline"}
-                    size="xs"
-                    onClick={() => setShowOriginal((v) => !v)}
-                    className="text-xs h-7 whitespace-nowrap font-mono rounded-[9px]"
-                  >
-                    {showOriginal ? "Viewing Original" : "Compare Original"}
-                  </Button>
-                </div>
-              </div>
+          {activeItem?.previewFailed && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-[13px] border border-[#3f0929]/40 bg-[#ffc0e6] p-4 text-sm text-[#3f0929]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                The preview of <span className="font-mono font-semibold">{activeItem.name}</span> could
+                not be loaded, so it cannot be tuned here. The file may be damaged or in a format this
+                browser cannot play. You can still try to process it.
+              </span>
             </div>
           )}
 
@@ -452,11 +401,16 @@ export function VideoStudio() {
             items={items}
             activeId={activeId}
             isProcessing={isProcessing}
+            isBatchRunning={isBatchRunning}
+            isReexport={isReexport}
+            runCount={nextRun.length}
+            isStale={isStale}
             onSelectActive={handleSelectActive}
             onRemoveItem={handleRemoveItem}
             onClearAll={handleClearAll}
             onAddVideos={handleFilesSelected}
-            onProcessAll={handleProcessAll}
+            onRunQueue={handleRunQueue}
+            onRunItem={handleRunItem}
           />
         </div>
       )}

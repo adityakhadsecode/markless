@@ -35,6 +35,7 @@
 - `src/lib/video/` — Video processing subsystem:
   - `demuxer.ts`: Extracting video and audio tracks without decoding audio.
   - `frame-pipeline.ts`: High-performance ROI-only pixel manipulation (processes only the ~48×48 watermark box per frame, reducing memory throughput by >99.8%).
+  - `detect.ts`: Averages 12 frames sampled across the video and tests whether the watermark is at the tuner's position. Videos without one are skipped unless processing is forced.
   - `analyzer.ts`: Multi-frame probe (sampling 12 frames across video) for consensus alpha and geometry locking.
   - `temporal-filter.ts`: Adaptive bisection feedback loop (up to 5 iterations evaluating boundary visual consistency) with ±0.05 per-frame change cap, plus a user-selectable "Fast Lock" mode that pins the per-shot median alpha for 3x processing speedup.
   - `muxer.ts`: Remuxing processed video stream with bit-identical original audio into valid MP4.
@@ -69,5 +70,6 @@
    - The output video must preserve the exact frame count, PTS/DTS timestamps, frame rate metadata, and duration of the input.
 4. **Lossless Audio Passthrough**:
    - Audio tracks must be demuxed and remuxed into the output container without decoding or lossy recompression.
+   - If a track cannot be copied, the export must tell the user that its sound is missing.
 5. **Main Thread Responsiveness**:
    - Long-running pixel loops, multi-frame video decoding, and batch operations must execute in Web Workers or yielding chunks to avoid UI stutter or dropped frames.

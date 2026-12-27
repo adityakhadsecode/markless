@@ -12,12 +12,14 @@ import {
   Film,
   X,
   Play,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import JSZip from "jszip";
 import { toast } from "sonner";
 import { uniqueCleanNames } from "@/lib/utils/zip-names";
+import type { VideoTunerSettings } from "@/lib/video/types";
 
 export interface VideoBatchItem {
   id: string;
@@ -26,13 +28,18 @@ export interface VideoBatchItem {
   originalUrl: string;
   cleanedUrl: string | null;
   cleanedBlob: Blob | null;
-  status: "pending" | "processing" | "completed" | "error";
+  status: "pending" | "processing" | "completed" | "skipped" | "error";
   progressPercent: number;
   previewThumbnailUrl: string | null;
   width?: number;
   height?: number;
   durationSeconds?: number;
   totalFrames?: number;
+  /** Tuner settings of the last export or watermark check */
+  appliedSettings?: VideoTunerSettings;
+  previewFailed?: boolean;
+  /** Something the user should know about a finished export */
+  warning?: string;
   error?: string;
 }
 
@@ -40,32 +47,48 @@ interface VideoBatchDrawerProps {
   items: VideoBatchItem[];
   activeId: string | null;
   isProcessing: boolean;
+  /** True while the queue runs, but not while a single video is re-exported */
+  isBatchRunning: boolean;
+  /** The next run redoes finished videos with changed settings */
+  isReexport: boolean;
+  /** Number of videos in the next run */
+  runCount: number;
+  /** Whether the tuner settings changed since this video was processed */
+  isStale: (item: VideoBatchItem) => boolean;
   onSelectActive: (id: string) => void;
   onRemoveItem: (id: string) => void;
   onClearAll: () => void;
   onAddVideos: (files: File[]) => void;
-  onProcessAll: () => void;
+  onRunQueue: () => void;
+  onRunItem: (item: VideoBatchItem) => void;
 }
 
 export function VideoBatchDrawer({
   items,
   activeId,
   isProcessing,
+  isBatchRunning,
+  isReexport,
+  runCount,
+  isStale,
   onSelectActive,
   onRemoveItem,
   onClearAll,
   onAddVideos,
-  onProcessAll,
+  onRunQueue,
+  onRunItem,
 }: VideoBatchDrawerProps) {
   const [isZipping, setIsZipping] = useState(false);
   const [autoDownloadZip, setAutoDownloadZip] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const prevProcessingRef = useRef(false);
+  const wasBatchRunningRef = useRef(false);
 
   const completedCount = items.filter((i) => i.status === "completed").length;
-  const pendingCount = items.filter((i) => i.status === "pending").length;
-  const inProgressItem = items.find((i) => i.status === "processing");
-  const overallPercent = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
+  const skippedCount = items.filter((i) => i.status === "skipped").length;
+  const failedCount = items.filter((i) => i.status === "error").length;
+  const soundlessCount = items.filter((i) => i.status === "completed" && i.warning).length;
+  const finishedCount = completedCount + skippedCount + failedCount;
+  const overallPercent = items.length > 0 ? Math.round((finishedCount / items.length) * 100) : 0;
 
   const downloadAllAsZip = useCallback(async () => {
     setIsZipping(true);
@@ -90,16 +113,26 @@ export function VideoBatchDrawer({
   }, [items]);
 
   useEffect(() => {
-    if (prevProcessingRef.current && !isProcessing && items.length > 0) {
-      const finished = items.filter((i) => i.status === "completed");
-      if (finished.length > 0) {
+    if (wasBatchRunningRef.current && !isBatchRunning && items.length > 0) {
+      const videos = (count: number) => `${count} video${count === 1 ? "" : "s"}`;
+      const failedNote = failedCount > 0 ? ` ${failedCount} could not be processed.` : "";
+      const notes =
+        (skippedCount > 0 ? ` ${skippedCount} skipped (no watermark found), not in the ZIP.` : "") +
+        failedNote +
+        (soundlessCount > 0 ? ` ${soundlessCount} with missing sound.` : "");
+
+      if (completedCount === 0 && skippedCount > 0) {
+        toast.info(`No watermark found in ${videos(skippedCount)}.${failedNote}`, { duration: 8000 });
+      } else if (completedCount === 0 && failedCount > 0) {
+        toast.error(`${videos(failedCount)} could not be processed.`, { duration: 8000 });
+      } else if (completedCount > 0) {
         if (autoDownloadZip) {
           downloadAllAsZip();
-          toast.success(`Video queue complete! Downloaded ${finished.length} videos as ZIP.`, {
+          toast.success(`Video queue complete! Downloaded ${videos(completedCount)} as ZIP.${notes}`, {
             duration: 5000,
           });
         } else {
-          toast.success(`Video queue complete! ${finished.length} videos ready.`, {
+          toast.success(`Video queue complete! ${videos(completedCount)} ready.${notes}`, {
             action: {
               label: "Download ZIP",
               onClick: () => downloadAllAsZip(),
@@ -109,8 +142,17 @@ export function VideoBatchDrawer({
         }
       }
     }
-    prevProcessingRef.current = !!isProcessing;
-  }, [isProcessing, autoDownloadZip, items, downloadAllAsZip]);
+    wasBatchRunningRef.current = isBatchRunning;
+  }, [
+    isBatchRunning,
+    autoDownloadZip,
+    items,
+    completedCount,
+    skippedCount,
+    failedCount,
+    soundlessCount,
+    downloadAllAsZip,
+  ]);
 
   if (items.length === 0) return null;
 
@@ -181,11 +223,11 @@ export function VideoBatchDrawer({
             Clear
           </Button>
 
-          {pendingCount > 0 && (
+          {runCount > 0 && (
             <Button
               variant="default"
               size="xs"
-              onClick={onProcessAll}
+              onClick={onRunQueue}
               disabled={isProcessing}
               className="text-xs h-7 bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 rounded-[13px] font-mono"
             >
@@ -194,7 +236,7 @@ export function VideoBatchDrawer({
               ) : (
                 <Play className="h-3 w-3" />
               )}
-              <span>Process all ({pendingCount})</span>
+              <span>{isReexport ? "Re-export all" : "Process all"} ({runCount})</span>
             </Button>
           )}
 
@@ -271,6 +313,11 @@ export function VideoBatchDrawer({
                       <CheckCircle2 className="h-5 w-5 text-[#003d21]" />
                     </div>
                   )}
+                  {item.status === "skipped" && (
+                    <div className="absolute inset-0 bg-[#ffc0e6]/80 flex items-center justify-center">
+                      <AlertTriangle className="h-5 w-5 text-[#3f0929]" />
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col min-w-0">
@@ -308,6 +355,16 @@ export function VideoBatchDrawer({
                       <span className="text-[10px] font-mono font-bold text-[#000000]">{item.progressPercent}%</span>
                     </div>
                   )}
+                  {item.status === "skipped" && (
+                    <span className="text-[10px] text-[#3f0929] font-mono mt-1 font-semibold">
+                      No watermark found at the tuner&apos;s position. The video was not changed.
+                    </span>
+                  )}
+                  {item.warning && item.status === "completed" && (
+                    <span className="text-[10px] text-[#3f0929] font-mono mt-1 font-semibold">
+                      {item.warning}
+                    </span>
+                  )}
                   {item.error && (
                     <span className="text-[10px] text-red-600 font-mono mt-1 font-semibold">{item.error}</span>
                   )}
@@ -316,6 +373,24 @@ export function VideoBatchDrawer({
 
               {/* Right: Actions */}
               <div className="flex items-center gap-2 self-end sm:self-center" onClick={(e) => e.stopPropagation()}>
+                {(item.status === "skipped" ||
+                  item.status === "error" ||
+                  (item.status === "completed" && isStale(item))) && (
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => onRunItem(item)}
+                    disabled={isProcessing}
+                    className="text-xs h-7 gap-1 font-mono"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    {item.status === "skipped"
+                      ? "Process anyway"
+                      : item.status === "error"
+                        ? "Try again"
+                        : "Re-export"}
+                  </Button>
+                )}
                 {item.status === "completed" && item.cleanedUrl && (
                   <Button
                     variant="outline"
