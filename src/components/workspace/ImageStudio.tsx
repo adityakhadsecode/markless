@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import { Download, RefreshCw, Upload, Image as ImageIcon, Sliders } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MediaDropzone } from "./MediaDropzone";
@@ -9,20 +9,25 @@ import { TuningDrawer } from "./TuningDrawer";
 import { TelemetryBadge } from "./TelemetryBadge";
 import { BatchDrawer, type BatchItem } from "./BatchDrawer";
 import { processImageData } from "@/lib/watermark/engine";
-import type { ProcessOptions, ProcessResult, Rect } from "@/lib/watermark/types";
+import type { ProcessOptions, ProcessResult } from "@/lib/watermark/types";
 import { DEFAULT_PROCESS_OPTIONS } from "@/lib/watermark/types";
 
 export function ImageStudio() {
   const [items, setItems] = useState<BatchItem[]>([]);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [options, setOptions] = useState<ProcessOptions>(DEFAULT_PROCESS_OPTIONS);
-  const [activeResult, setActiveResult] = useState<ProcessResult | null>(null);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [showTuning, setShowTuning] = useState(false);
 
-  // Hidden offscreen canvas for pixel extraction
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  // Ids still in the queue. Async work checks this so that a result for an item
+  // removed mid-run is discarded instead of landing on another image.
+  const liveIdsRef = useRef(new Set<string>());
+  // Batches in flight; "Add more" can start one while another is running
+  const activeRunsRef = useRef(0);
+
+  const updateItem = useCallback((id: string, changes: Partial<BatchItem>) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...changes } : item)));
+  }, []);
 
   // Process a single image file
   const processFile = useCallback(
@@ -85,6 +90,8 @@ export function ImageStudio() {
 
   // Handle newly selected/dropped files
   const handleFilesSelected = async (files: File[]) => {
+    if (files.length === 0) return;
+    activeRunsRef.current++;
     setIsProcessing(true);
 
     const newItems: BatchItem[] = files.map((file, idx) => ({
@@ -96,9 +103,9 @@ export function ImageStudio() {
       blob: null,
     }));
 
+    newItems.forEach((item) => liveIdsRef.current.add(item.id));
     setItems((prev) => [...prev, ...newItems]);
-    const startIndex = items.length;
-    setActiveIndex(startIndex);
+    setActiveId(newItems[0].id);
 
     // Automatically detect hardware cores (clamped between 2 and 6 parallel workers)
     const detectedCores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
@@ -109,41 +116,28 @@ export function ImageStudio() {
       while (nextIdx < files.length) {
         const i = nextIdx++;
         const file = files[i];
-        const itemIdx = startIndex + i;
+        const { id } = newItems[i];
+        if (!liveIdsRef.current.has(id)) continue;
 
-        setItems((prev) =>
-          prev.map((item, idx) => (idx === itemIdx ? { ...item, status: "processing" } : item)),
-        );
+        updateItem(id, { status: "processing" });
 
         try {
           const { cleanedUrl, blob, result, width, height } = await processFile(file, options);
-
-          setItems((prev) =>
-            prev.map((item, idx) =>
-              idx === itemIdx
-                ? {
-                    ...item,
-                    cleanedUrl,
-                    blob,
-                    status: result.status === "removed" ? "completed" : "skipped",
-                    confidence: result.detection?.confidence,
-                    variant: result.variant ?? undefined,
-                  }
-                : item,
-            ),
-          );
-
-          if (itemIdx === startIndex) {
-            setActiveResult(result);
-            setDimensions({ width, height });
+          if (!liveIdsRef.current.has(id)) {
+            URL.revokeObjectURL(cleanedUrl);
+            continue;
           }
+
+          updateItem(id, {
+            cleanedUrl,
+            blob,
+            status: result.status === "removed" ? "completed" : "skipped",
+            result,
+            dimensions: { width, height },
+          });
         } catch (err) {
           console.error("Processing failed for", file.name, err);
-          setItems((prev) =>
-            prev.map((item, idx) =>
-              idx === itemIdx ? { ...item, status: "error", error: String(err) } : item,
-            ),
-          );
+          updateItem(id, { status: "error", error: String(err) });
         }
       }
     };
@@ -151,14 +145,16 @@ export function ImageStudio() {
     const workerPool = Array.from({ length: Math.min(CONCURRENCY, files.length) }, () => worker());
     await Promise.all(workerPool);
 
-    setIsProcessing(false);
+    activeRunsRef.current--;
+    if (activeRunsRef.current === 0) setIsProcessing(false);
   };
 
   // Re-process active item when tuning options change
-  const activeItem = items[activeIndex];
+  const activeItem = items.find((item) => item.id === activeId) ?? items[0];
 
   const reprocessActiveItem = useCallback(async () => {
     if (!activeItem) return;
+    activeRunsRef.current++;
     setIsProcessing(true);
 
     try {
@@ -168,33 +164,28 @@ export function ImageStudio() {
       const file = new File([blob], activeItem.name, { type: blob.type });
 
       const { cleanedUrl, blob: newBlob, result, width, height } = await processFile(file, options);
+      if (!liveIdsRef.current.has(activeItem.id)) {
+        URL.revokeObjectURL(cleanedUrl);
+        return;
+      }
 
       // Clean up previous blob URL
       if (activeItem.cleanedUrl) URL.revokeObjectURL(activeItem.cleanedUrl);
 
-      setItems((prev) =>
-        prev.map((item, idx) =>
-          idx === activeIndex
-            ? {
-                ...item,
-                cleanedUrl,
-                blob: newBlob,
-                status: result.status === "removed" ? "completed" : "skipped",
-                confidence: result.detection?.confidence,
-                variant: result.variant ?? undefined,
-              }
-            : item,
-        ),
-      );
-
-      setActiveResult(result);
-      setDimensions({ width, height });
+      updateItem(activeItem.id, {
+        cleanedUrl,
+        blob: newBlob,
+        status: result.status === "removed" ? "completed" : "skipped",
+        result,
+        dimensions: { width, height },
+      });
     } catch (err) {
       console.error("Reprocessing failed", err);
     } finally {
-      setIsProcessing(false);
+      activeRunsRef.current--;
+      if (activeRunsRef.current === 0) setIsProcessing(false);
     }
-  }, [activeItem, activeIndex, options, processFile]);
+  }, [activeItem, options, processFile, updateItem]);
 
   // Download active restored file
   const downloadActive = () => {
@@ -211,21 +202,24 @@ export function ImageStudio() {
       URL.revokeObjectURL(item.originalUrl);
       if (item.cleanedUrl) URL.revokeObjectURL(item.cleanedUrl);
     });
+    liveIdsRef.current.clear();
     setItems([]);
-    setActiveIndex(0);
-    setActiveResult(null);
-    setDimensions(null);
+    setActiveId(null);
   };
 
   const handleRemoveItem = (id: string) => {
-    const item = items.find((i) => i.id === id);
-    if (item) {
-      URL.revokeObjectURL(item.originalUrl);
-      if (item.cleanedUrl) URL.revokeObjectURL(item.cleanedUrl);
-    }
+    const index = items.findIndex((i) => i.id === id);
+    if (index === -1) return;
+    const item = items[index];
+
+    liveIdsRef.current.delete(id);
+    URL.revokeObjectURL(item.originalUrl);
+    if (item.cleanedUrl) URL.revokeObjectURL(item.cleanedUrl);
     setItems((prev) => prev.filter((i) => i.id !== id));
-    if (activeIndex >= items.length - 1) {
-      setActiveIndex(Math.max(0, items.length - 2));
+
+    // Keep the current selection unless it is the image being removed
+    if (activeItem?.id === id) {
+      setActiveId((items[index + 1] ?? items[index - 1])?.id ?? null);
     }
   };
 
@@ -240,7 +234,10 @@ export function ImageStudio() {
         <div className="flex flex-col gap-6">
           {/* Top Actions & Telemetry Strip */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b-[1.5px] border-[#c0c2a9] pb-4">
-            <TelemetryBadge result={activeResult} dimensions={dimensions} />
+            <TelemetryBadge
+              result={activeItem?.result ?? null}
+              dimensions={activeItem?.dimensions ?? null}
+            />
 
             <div className="flex items-center gap-2">
               <Button
@@ -272,7 +269,7 @@ export function ImageStudio() {
                 variant="default"
                 size="sm"
                 onClick={downloadActive}
-                disabled={!activeItem?.cleanedUrl}
+                disabled={activeItem?.status !== "completed"}
                 className="text-xs bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 h-8 rounded-[13px] font-mono"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -288,7 +285,7 @@ export function ImageStudio() {
                 <ComparisonSlider
                   originalUrl={activeItem.originalUrl}
                   cleanedUrl={activeItem.cleanedUrl}
-                  watermarkRegion={activeResult?.region}
+                  watermarkRegion={activeItem.result?.region}
                 />
               ) : (
                 <div className="flex h-[480px] w-full items-center justify-center rounded-xl border border-white/[0.08] bg-card">
@@ -311,8 +308,8 @@ export function ImageStudio() {
                   onReset={() => {
                     setOptions(DEFAULT_PROCESS_OPTIONS);
                   }}
-                  detectedConfidence={activeResult?.detection?.confidence}
-                  detectedVariant={activeResult?.variant ?? undefined}
+                  detectedConfidence={activeItem?.result?.detection?.confidence}
+                  detectedVariant={activeItem?.result?.variant ?? undefined}
                   isProcessing={isProcessing}
                 />
               </div>
@@ -322,15 +319,8 @@ export function ImageStudio() {
           {/* Batch Drawer */}
           <BatchDrawer
             items={items}
-            activeIndex={activeIndex}
-            onSelectIndex={(idx) => {
-              setActiveIndex(idx);
-              // Re-fetch result info if available
-              const item = items[idx];
-              if (item) {
-                // Keep dimensions updated
-              }
-            }}
+            activeId={activeItem?.id ?? null}
+            onSelectActive={setActiveId}
             onClear={handleClear}
             onRemoveItem={handleRemoveItem}
             onAddFiles={handleFilesSelected}

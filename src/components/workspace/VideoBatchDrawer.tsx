@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import JSZip from "jszip";
 import { toast } from "sonner";
+import { uniqueCleanNames } from "@/lib/utils/zip-names";
 
 export interface VideoBatchItem {
   id: string;
@@ -70,12 +71,9 @@ export function VideoBatchDrawer({
     setIsZipping(true);
     try {
       const zip = new JSZip();
-      for (const item of items) {
-        if (item.cleanedBlob) {
-          const cleanName = item.name.replace(/\.[^/.]+$/, "") + "-clean.mp4";
-          zip.file(cleanName, item.cleanedBlob);
-        }
-      }
+      const cleaned = items.filter((item) => item.cleanedBlob);
+      const names = uniqueCleanNames(cleaned.map((item) => item.name), "mp4");
+      cleaned.forEach((item, i) => zip.file(names[i], item.cleanedBlob!));
       const content = await zip.generateAsync({ type: "blob" });
       const url = URL.createObjectURL(content);
       const a = document.createElement("a");

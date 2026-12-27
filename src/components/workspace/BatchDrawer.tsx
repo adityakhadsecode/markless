@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import JSZip from "jszip";
 import { toast } from "sonner";
+import { uniqueCleanNames } from "@/lib/utils/zip-names";
+import type { ProcessResult } from "@/lib/watermark/types";
 
 export interface BatchItem {
   id: string;
@@ -14,16 +16,16 @@ export interface BatchItem {
   originalUrl: string;
   cleanedUrl: string | null;
   status: "pending" | "processing" | "completed" | "skipped" | "error";
-  confidence?: number;
-  variant?: string;
+  result?: ProcessResult;
+  dimensions?: { width: number; height: number };
   blob?: Blob | null;
   error?: string;
 }
 
 interface BatchDrawerProps {
   items: BatchItem[];
-  activeIndex: number;
-  onSelectIndex: (index: number) => void;
+  activeId: string | null;
+  onSelectActive: (id: string) => void;
   onClear: () => void;
   onRemoveItem: (id: string) => void;
   onAddFiles?: (files: File[]) => void;
@@ -32,8 +34,8 @@ interface BatchDrawerProps {
 
 export function BatchDrawer({
   items,
-  activeIndex,
-  onSelectIndex,
+  activeId,
+  onSelectActive,
   onClear,
   onRemoveItem,
   onAddFiles,
@@ -44,7 +46,9 @@ export function BatchDrawer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const prevProcessingRef = useRef(false);
 
-  const completedCount = items.filter((i) => i.status === "completed" || i.status === "skipped").length;
+  const cleanedCount = items.filter((i) => i.status === "completed").length;
+  const skippedCount = items.filter((i) => i.status === "skipped").length;
+  const completedCount = cleanedCount + skippedCount;
   const inProgressCount = items.filter((i) => i.status === "processing").length;
   const progressPercent = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
 
@@ -52,12 +56,10 @@ export function BatchDrawer({
     setIsZipping(true);
     try {
       const zip = new JSZip();
-      for (const item of items) {
-        if (item.blob) {
-          const cleanName = item.name.replace(/\.[^/.]+$/, "") + "-clean.png";
-          zip.file(cleanName, item.blob);
-        }
-      }
+      // Skipped images were not changed, so they must not be exported as clean
+      const cleaned = items.filter((item) => item.status === "completed" && item.blob);
+      const names = uniqueCleanNames(cleaned.map((item) => item.name), "png");
+      cleaned.forEach((item, i) => zip.file(names[i], item.blob!));
       const content = await zip.generateAsync({ type: "blob" });
       const url = URL.createObjectURL(content);
       const a = document.createElement("a");
@@ -75,15 +77,21 @@ export function BatchDrawer({
 
   useEffect(() => {
     if (prevProcessingRef.current && !isProcessing && items.length > 0) {
-      const readyItems = items.filter((i) => i.status === "completed" || i.status === "skipped");
-      if (readyItems.length > 0) {
+      const skippedNote =
+        skippedCount > 0 ? ` ${skippedCount} skipped (no watermark found), not in the ZIP.` : "";
+      if (cleanedCount === 0 && skippedCount > 0) {
+        toast.info(`No watermark found in ${skippedCount} image${skippedCount === 1 ? "" : "s"}.`, {
+          duration: 8000,
+        });
+      } else if (cleanedCount > 0) {
+        const cleanedLabel = `${cleanedCount} image${cleanedCount === 1 ? "" : "s"} cleaned.`;
         if (autoDownloadZip) {
           downloadAllAsZip();
-          toast.success(`Batch complete! Downloaded ${readyItems.length} cleaned images.`, {
+          toast.success(`Batch complete! ZIP downloaded, ${cleanedLabel}${skippedNote}`, {
             duration: 5000,
           });
         } else {
-          toast.success(`Batch complete! ${readyItems.length} images processed.`, {
+          toast.success(`Batch complete! ${cleanedLabel}${skippedNote}`, {
             action: {
               label: "Download ZIP",
               onClick: () => downloadAllAsZip(),
@@ -94,7 +102,7 @@ export function BatchDrawer({
       }
     }
     prevProcessingRef.current = !!isProcessing;
-  }, [isProcessing, autoDownloadZip, items, downloadAllAsZip]);
+  }, [isProcessing, autoDownloadZip, items, cleanedCount, skippedCount, downloadAllAsZip]);
 
   if (items.length === 0) return null;
 
@@ -171,7 +179,7 @@ export function BatchDrawer({
           <Button
             variant="default"
             size="xs"
-            disabled={isZipping || completedCount === 0}
+            disabled={isZipping || cleanedCount === 0}
             onClick={downloadAllAsZip}
             className="text-xs h-7 bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1 font-mono rounded-[13px]"
           >
@@ -199,12 +207,12 @@ export function BatchDrawer({
 
       {/* Thumbnail Strip */}
       <div className="flex gap-2.5 overflow-x-auto pb-1 scrollbar-thin">
-        {items.map((item, idx) => {
-          const isActive = idx === activeIndex;
+        {items.map((item) => {
+          const isActive = item.id === activeId;
           return (
             <div
               key={item.id}
-              onClick={() => onSelectIndex(idx)}
+              onClick={() => onSelectActive(item.id)}
               className={`group relative flex h-20 w-20 flex-shrink-0 cursor-pointer flex-col overflow-hidden rounded-[13px] border-[1.5px] transition-all ${
                 isActive
                   ? "border-[#000000] ring-2 ring-[#aafdc0]"

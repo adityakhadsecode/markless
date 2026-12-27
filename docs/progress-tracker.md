@@ -121,6 +121,13 @@
   - **Motion**: Stripped bouncy `hover:scale-105` on dropzone and `active:scale-95` on buttons; standardized CSS transitions on a single `cubic-bezier(0.22, 1, 0.36, 1)` easing curve.
   - Resolved `next/font/google` Turbopack variable font build error in `src/app/layout.tsx`. Production build verified clean in 1.2s.
   - Restored architectural monumental display headline in hero (`REMOVE WATERMARKS. NO BLUR NO ARTIFACTS` at Space Grotesk 800 with tight 0.92 line-height) per brand specifications.
+- [x] **Critical Bug Fixes (Detection, Batch Integrity, Licensing)**:
+  - `detector.ts`: Added an overlay-fit check (edge strength relative to the known logo, plus pixels too dark to contain it) in place of the spatial rescue, and auto mode now keeps the stronger of V2 and V1. On 576 photo crops per label (real photos, watermarks stamped with the project's own masks, half JPEG q80): clean images altered 84 -> 4, V1 treated as V2 58 -> 0, V2 missed 29 -> 2.
+  - `ImageStudio.tsx`: Batch results, selection and telemetry are keyed by item id, so removing, clearing or adding images mid-run no longer puts a result on the wrong file.
+  - `BatchDrawer.tsx` / `VideoBatchDrawer.tsx`: ZIP entries get unique names (`src/lib/utils/zip-names.ts`), and skipped images are no longer exported or counted as cleaned.
+  - Restored the MIT notice and attribution for `allenk/GeminiWatermarkTool` in the masks, generator, ported modules and README, and added `public/third-party-notices.txt` so the notice ships with the site.
+  - Added `npm test` (`tests/*.test.ts` and `scripts/test-engine.mjs`).
+  - Known limits: no genuine V2 image is in the repository, so V2 is only verified with stamped images. Clean images can still be altered occasionally (about 0.7% in the test above).
 
 ---
 
@@ -134,6 +141,6 @@
 6. **ROI-Only Frame Processing**: Only the small watermark bounding box (~48×48 px) is manipulated and patched per frame, preventing multi-megabyte canvas roundtrips and accelerating frame throughput by ~100x.
 7. **Unified Studio Navigation**: Single cohesive Next.js client shell with top-level segmented switching between `Image Studio` and `Video Studio`, sharing dark industrial design tokens and common telemetry badges.
 8. **Pre-Computed Float32Array Masks**: Alpha maps are bundled directly as normalized `Float32Array` constants, eliminating runtime image decoding latency and enabling instant startup with zero DOM dependencies.
-9. **Dual-Tier Detection UX**: Fully automatic V2-with-V1 fallback by default, backed by a collapsible manual tuning drawer allowing threshold adjustment, profile pinning, and 8-point bounding box snap.
+9. **Dual-Tier Detection UX**: Fully automatic by default (V2 and V1 are both tested and the stronger match wins), backed by a collapsible manual tuning drawer allowing threshold adjustment, profile pinning, and 8-point bounding box snap.
 10. **Dual-Mode Video Temporal Filtering**: Adaptive bisection feedback loop (5 iterations with ±0.05 per-frame change cap) for difficult clips, with a "Fast Lock" toggle that anchors the per-shot median alpha for 3x faster processing on clean clips.
 11. **Lightweight Gradient-Weighted Soft Inpaint**: Implemented in pure TypeScript (zero OpenCV.js WASM bloat), applying soft Gaussian diffusion strictly along residual alpha gradient edges for recompressed images.
