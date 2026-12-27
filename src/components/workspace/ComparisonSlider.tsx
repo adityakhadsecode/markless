@@ -211,8 +211,9 @@ export function ComparisonSlider({
   return (
     <div className="relative flex flex-col w-full rounded-[22px] border-[1.5px] border-[#000000] bg-[#ffffff] overflow-hidden">
       {/* Top Studio Control Bar: Bone (#edeee1) background with Sage Mist border */}
-      <div className="flex h-11 items-center justify-between border-b border-[#c0c2a9] bg-[#edeee1] px-4 text-xs">
-        <div className="flex items-center gap-2">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-[#c0c2a9] bg-[#edeee1] px-3 py-1.5 text-xs sm:px-4">
+        {/* On phones the groups dissolve so their controls share the rows */}
+        <div className="flex flex-wrap items-center gap-2 max-sm:contents">
           <Badge variant="outline" className="font-mono text-[11px] bg-[#ffffff] text-[#000000] border-[#c0c2a9] tabular-nums">
             {Math.round(zoom * 100)}%
           </Badge>

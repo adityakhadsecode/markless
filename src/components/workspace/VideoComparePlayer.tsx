@@ -83,7 +83,7 @@ export function VideoComparePlayer({ originalUrl, cleanedUrl }: VideoComparePlay
 
       {/* Video Controls Bar */}
       <div className="flex flex-col gap-2 border-t-[1.5px] border-[#c0c2a9] bg-[#edeee1] p-3.5">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
           <Button
             variant="outline"
             size="icon-xs"
@@ -102,7 +102,7 @@ export function VideoComparePlayer({ originalUrl, cleanedUrl }: VideoComparePlay
             value={currentTime}
             onChange={handleSeek}
             aria-label="Seek"
-            className="w-full h-2 accent-[#202020] cursor-pointer bg-[#ffffff] rounded-full border border-[#c0c2a9]"
+            className="w-full h-2 max-sm:order-first accent-[#202020] cursor-pointer bg-[#ffffff] rounded-full border border-[#c0c2a9]"
           />
 
           <span className="font-mono text-xs text-[#5a5a4f] whitespace-nowrap">
@@ -113,7 +113,7 @@ export function VideoComparePlayer({ originalUrl, cleanedUrl }: VideoComparePlay
             variant={showOriginal ? "default" : "outline"}
             size="xs"
             onClick={toggleOriginal}
-            className="text-xs h-7 whitespace-nowrap font-mono rounded-[9px]"
+            className="text-xs h-7 whitespace-nowrap font-mono rounded-[9px] max-sm:ml-auto"
           >
             {showOriginal ? "Viewing Original" : "Compare Original"}
           </Button>

@@ -185,9 +185,9 @@ export function VideoBatchDrawer({
       />
 
       {/* Drawer Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#c0c2a9] pb-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#c0c2a9] pb-3">
+        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
             <FileArchive className="h-4 w-4" />
           </div>
           <span className="font-semibold text-sm text-[#000000] tracking-tight font-mono tabular-nums">
@@ -297,7 +297,7 @@ export function VideoBatchDrawer({
               }`}
             >
               {/* Left: Thumbnail & Details */}
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex max-w-full items-center gap-3.5 min-w-0">
                 <div className="relative flex h-14 w-20 flex-shrink-0 items-center justify-center overflow-hidden rounded-[9px] border-[1.5px] border-[#000000] bg-black">
                   {item.previewThumbnailUrl ? (
                     <img
@@ -321,8 +321,8 @@ export function VideoBatchDrawer({
                 </div>
 
                 <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-[#000000] truncate max-w-xs sm:max-w-sm">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-mono text-xs font-bold text-[#000000] truncate max-w-full sm:max-w-sm">
                       {item.name}
                     </span>
                     {isActive && (
@@ -331,7 +331,7 @@ export function VideoBatchDrawer({
                       </Badge>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] font-mono text-[#5a5a4f] mt-0.5">
+                  <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-mono text-[#5a5a4f] mt-0.5">
                     {item.width && item.height && (
                       <span>{item.width}×{item.height}</span>
                     )}
@@ -345,7 +345,7 @@ export function VideoBatchDrawer({
 
                   {/* Progress bar per item if actively processing */}
                   {item.status === "processing" && (
-                    <div className="w-48 mt-1.5 flex items-center gap-2">
+                    <div className="w-48 max-w-full mt-1.5 flex items-center gap-2">
                       <div className="w-full bg-[#edeee1] rounded-full h-1.5 border border-[#c0c2a9] overflow-hidden">
                         <div
                           className="bg-[#202020] h-full"
@@ -372,7 +372,7 @@ export function VideoBatchDrawer({
               </div>
 
               {/* Right: Actions */}
-              <div className="flex items-center gap-2 self-end sm:self-center" onClick={(e) => e.stopPropagation()}>
+              <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:shrink-0 sm:self-center" onClick={(e) => e.stopPropagation()}>
                 {(item.status === "skipped" ||
                   item.status === "error" ||
                   (item.status === "completed" && isStale(item))) && (

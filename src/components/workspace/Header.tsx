@@ -29,8 +29,11 @@ export function Header({ mode, onModeChange }: HeaderProps) {
       {showBanner && (
         <div className="w-full pt-3 px-3 sm:px-6 max-w-7xl mx-auto">
           <div className="w-full bg-[#1e1e1e] text-[#e8e9dc] rounded-[10px] px-4 sm:px-6 py-2 sm:py-2.5 flex items-center justify-between font-mono text-[11px] sm:text-[12px] tracking-normal">
-            <div className="truncate flex-1 pr-3 text-[#dcded0]">
-              <span>Enjoying Markless? Support the project on Buy Me a Coffee.</span>
+            <div className="min-w-0 flex-1 pr-3 text-[#dcded0] md:truncate">
+              <span className="md:hidden">Enjoying Markless?</span>
+              <span className="hidden md:inline">
+                Enjoying Markless? Support the project on Buy Me a Coffee.
+              </span>
               <a
                 href="https://buymeacoffee.com/adityakhadse"
                 target="_blank"

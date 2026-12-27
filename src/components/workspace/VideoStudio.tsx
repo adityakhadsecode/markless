@@ -272,12 +272,12 @@ export function VideoStudio() {
         <div className="flex flex-col gap-6">
           {/* Top Actions & Telemetry Strip */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b-[1.5px] border-[#c0c2a9] pb-4">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
               <Badge variant="outline" className="font-mono text-xs border-[1.5px] border-[#c0c2a9] text-[#202020] bg-[#edeee1]">
                 VEO VIDEO BATCH
               </Badge>
               {activeItem && (
-                <span className="font-mono text-xs text-[#000000] font-bold truncate max-w-xs">
+                <span className="font-mono text-xs text-[#000000] font-bold truncate max-w-full sm:max-w-xs">
                   {activeItem.name}
                 </span>
               )}
@@ -294,13 +294,13 @@ export function VideoStudio() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleClearAll}
                 disabled={isProcessing}
-                className="text-xs h-8 font-mono border-[1.5px] border-[#c0c2a9] text-[#5a5a4f] hover:border-[#000000] hover:text-[#000000]"
+                className="text-xs h-8 font-mono border-[1.5px] border-[#c0c2a9] text-[#5a5a4f] hover:border-[#000000] hover:text-[#000000] max-sm:grow"
               >
                 <RotateCcw className="h-3.5 w-3.5 mr-1" />
                 Reset All
@@ -311,7 +311,7 @@ export function VideoStudio() {
                 size="sm"
                 onClick={handleRunQueue}
                 disabled={isProcessing || nextRun.length === 0}
-                className="text-xs bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 h-8 rounded-[13px] font-mono"
+                className="text-xs bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 h-8 rounded-[13px] font-mono max-sm:grow"
               >
                 {isProcessing ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -332,7 +332,7 @@ export function VideoStudio() {
                   variant="outline"
                   size="sm"
                   onClick={downloadActiveCleanVideo}
-                  className="text-xs text-[#003d21] bg-[#aafdc0] border-[1.5px] border-[#000000] hover:bg-[#97f0af] gap-1.5 h-8 font-mono rounded-[9px]"
+                  className="text-xs text-[#003d21] bg-[#aafdc0] border-[1.5px] border-[#000000] hover:bg-[#97f0af] gap-1.5 h-8 font-mono rounded-[9px] max-sm:grow"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Download MP4</span>
@@ -375,7 +375,7 @@ export function VideoStudio() {
               className="flex items-start gap-2.5 rounded-[13px] border border-[#3f0929]/40 bg-[#ffc0e6] p-4 text-sm text-[#3f0929]"
             >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
+              <span className="min-w-0 break-words">
                 The preview of <span className="font-mono font-semibold">{activeItem.name}</span> could
                 not be loaded, so it cannot be tuned here. The file may be damaged or in a format this
                 browser cannot play. You can still try to process it.

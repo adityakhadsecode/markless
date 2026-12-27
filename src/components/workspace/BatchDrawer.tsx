@@ -137,9 +137,9 @@ export function BatchDrawer({
       />
 
       {/* Drawer Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#c0c2a9] pb-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-[#c0c2a9] pb-3">
+        <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
             <FileArchive className="h-4 w-4" />
           </div>
           <span className="font-semibold text-sm text-[#000000] tracking-tight font-mono tabular-nums">
@@ -153,8 +153,8 @@ export function BatchDrawer({
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-1.5 text-xs text-[#202020] cursor-pointer select-none font-mono">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <label className="flex shrink-0 items-center gap-1.5 text-xs text-[#202020] cursor-pointer select-none font-mono">
             <input
               type="checkbox"
               checked={autoDownloadZip}
@@ -255,17 +255,17 @@ export function BatchDrawer({
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#000000] bg-[#ffffff] rounded-full" />
                 )}
 
-                {/* Remove button on hover */}
+                {/* Remove button: on hover or focus, always visible on touch screens */}
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRemoveItem(item.id);
                   }}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity bg-[#202020] hover:bg-red-600 text-white rounded-[4px] p-0.5"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity bg-[#202020] hover:bg-red-600 text-white rounded-[4px] p-0.5 pointer-coarse:p-1.5"
                   title="Remove item"
                 >
-                  <X className="h-2.5 w-2.5" />
+                  <X className="h-2.5 w-2.5 pointer-coarse:h-3 pointer-coarse:w-3" />
                 </button>
               </div>
 

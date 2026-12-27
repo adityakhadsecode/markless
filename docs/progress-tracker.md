@@ -143,6 +143,12 @@
   - Verified in Chromium with real exports: stamped clips, clips whose audio MP4 cannot hold, a damaged file, and one genuine 720x1280 Veo clip (found with 0.99 confidence, all frames and sound kept).
   - Measured on 68 fresh compressed test clips per case (real photos, panning and still): no centred watermark was missed at strengths 0.4 to 0.85 and sizes 44px to 53px at 720p. 3 clean clips were wrongly flagged, mostly still scenes.
   - Known limits: only one genuine Veo clip was available. Audio that MP4 cannot hold is reported, not converted. Images that were resized after download are not detected: a genuine V2 image was skipped at 2000x1091 and detected once scaled back to 2816x1536.
+- [x] **Phone Layout Fixes**:
+  - Action rows, the comparison toolbar, the video player controls and both queue headers wrap instead of running off the screen, so "Download Clean PNG", "Hold to peek original", "Export All ZIP" and "Download MP4" are reachable from 320px up. The page no longer scrolls sideways.
+  - The seek bar gets its own row on phones, the tuner's frame preview stays inside its card, and long file names are shortened to fit.
+  - The remove button on image thumbnails is always visible on touch screens. It used to be invisible there but still deleted the image when tapped.
+  - The support link in the top banner is visible on phones.
+  - Checked in Chromium at 320 to 1280px, plus a tap-through of both studios on emulated phones. Not checked on real devices or in Safari.
 
 ---
 

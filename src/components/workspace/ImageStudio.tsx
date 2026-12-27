@@ -241,12 +241,12 @@ export function ImageStudio() {
               dimensions={activeItem?.dimensions ?? null}
             />
 
-            <div className="ml-auto flex items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setShowTuning((s) => !s)}
-                className={`text-xs gap-1.5 h-8 font-mono border-[1.5px] ${
+                className={`text-xs gap-1.5 h-8 font-mono border-[1.5px] max-sm:grow ${
                   showTuning
                     ? "bg-[#aafdc0] text-[#003d21] border-[#000000]"
                     : "border-[#c0c2a9] bg-[#ffffff] text-[#202020] hover:border-[#000000]"
@@ -261,7 +261,7 @@ export function ImageStudio() {
                 size="sm"
                 onClick={reprocessActiveItem}
                 disabled={isProcessing}
-                className="text-xs gap-1.5 h-8 font-mono border-[1.5px] border-[#c0c2a9] bg-[#ffffff] text-[#202020] hover:border-[#000000]"
+                className="text-xs gap-1.5 h-8 font-mono border-[1.5px] border-[#c0c2a9] bg-[#ffffff] text-[#202020] hover:border-[#000000] max-sm:grow"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isProcessing ? "animate-spin" : ""}`} />
                 <span>Re-run</span>
@@ -272,7 +272,7 @@ export function ImageStudio() {
                 size="sm"
                 onClick={downloadActive}
                 disabled={activeItem?.status !== "completed"}
-                className="text-xs bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 h-8 rounded-[13px] font-mono"
+                className="text-xs bg-[#202020] hover:bg-[#2e2e2e] text-[#ffffff] gap-1.5 h-8 rounded-[13px] font-mono max-sm:grow"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Download Clean PNG</span>
