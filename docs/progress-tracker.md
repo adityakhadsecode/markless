@@ -121,6 +121,34 @@
   - **Motion**: Stripped bouncy `hover:scale-105` on dropzone and `active:scale-95` on buttons; standardized CSS transitions on a single `cubic-bezier(0.22, 1, 0.36, 1)` easing curve.
   - Resolved `next/font/google` Turbopack variable font build error in `src/app/layout.tsx`. Production build verified clean in 1.2s.
   - Restored architectural monumental display headline in hero (`REMOVE WATERMARKS. NO BLUR NO ARTIFACTS` at Space Grotesk 800 with tight 0.92 line-height) per brand specifications.
+- [x] **Critical Bug Fixes (Detection, Batch Integrity, Licensing)**:
+  - `detector.ts`: Added an overlay-fit check (edge strength relative to the known logo, plus pixels too dark to contain it) in place of the spatial rescue, and auto mode now keeps the stronger of V2 and V1. On 576 photo crops per label (real photos, watermarks stamped with the project's own masks, half JPEG q80): clean images altered 84 -> 4, V1 treated as V2 58 -> 0, V2 missed 29 -> 2.
+  - `ImageStudio.tsx`: Batch results, selection and telemetry are keyed by item id, so removing, clearing or adding images mid-run no longer puts a result on the wrong file.
+  - `BatchDrawer.tsx` / `VideoBatchDrawer.tsx`: ZIP entries get unique names (`src/lib/utils/zip-names.ts`), and skipped images are no longer exported or counted as cleaned.
+  - Restored the MIT notice and attribution for `allenk/GeminiWatermarkTool` in the masks, generator, ported modules and README, and added `public/third-party-notices.txt` so the notice ships with the site.
+  - Added `npm test` (`tests/*.test.ts` and `scripts/test-engine.mjs`).
+  - Known limits: no genuine V2 image is in the repository, so V2 is only verified with stamped images. Clean images can still be altered occasionally (about 0.7% in the test above).
+- [x] **Preview Bug Fixes (Image Studio, Video Tuner)**:
+  - `ComparisonSlider.tsx`: The divider lives in viewport coordinates, so it follows the cursor and stays reachable at any zoom. Image layers and the watermark outline share one box sized from the full-resolution dimensions, so the outline sits on the watermark. "Focus watermark" centres it with the divider running through it.
+  - Dragging pans the image when zoomed in. Wheel zoom keeps the point under the cursor and lets the page scroll once the image is back at fit. `Space` no longer scrolls the page and `Ctrl+V` no longer triggers a peek.
+  - `ImageStudio.tsx`: Unreadable or failed images show the reason instead of an endless spinner, and a failed pixel read no longer hangs the queue. Re-running one image no longer announces a finished batch or downloads the ZIP again.
+  - `VideoStudio.tsx`: Only the selected video's frame reaches the tuner. Thumbnails loading in the background used to replace it.
+  - Verified in Chromium with mouse, wheel, keyboard and touch input.
+- [x] **Video Bug Fixes (Video Studio)**:
+  - `video/detect.ts`: Videos are checked for a watermark before anything is exported. Frames are averaged so the moving scene fades and the watermark stays, then tested with the image detector's overlay fit at several sizes and at the measured strength. Videos without one are marked as skipped, left out of the ZIP, and can be processed anyway.
+  - Changing the tuner after an export offers "Re-export" per video and for the whole queue. While new videos are waiting, finished ones are left alone.
+  - `VideoComparePlayer.tsx`: "Compare Original" keeps the position and keeps playing, and the play button follows the player's real state.
+  - Missing sound, unreadable previews and failed videos are shown on the video and counted in the completion message. Failed videos can be retried.
+  - `video/engine.ts` releases the decoder and encoder on every path and no longer leaks an object URL per export.
+  - Verified in Chromium with real exports: stamped clips, clips whose audio MP4 cannot hold, a damaged file, and one genuine 720x1280 Veo clip (found with 0.99 confidence, all frames and sound kept).
+  - Measured on 68 fresh compressed test clips per case (real photos, panning and still): no centred watermark was missed at strengths 0.4 to 0.85 and sizes 44px to 53px at 720p. 3 clean clips were wrongly flagged, mostly still scenes.
+  - Known limits: only one genuine Veo clip was available. Audio that MP4 cannot hold is reported, not converted. Images that were resized after download are not detected: a genuine V2 image was skipped at 2000x1091 and detected once scaled back to 2816x1536.
+- [x] **Phone Layout Fixes**:
+  - Action rows, the comparison toolbar, the video player controls and both queue headers wrap instead of running off the screen, so "Download Clean PNG", "Hold to peek original", "Export All ZIP" and "Download MP4" are reachable from 320px up. The page no longer scrolls sideways.
+  - The seek bar gets its own row on phones, the tuner's frame preview stays inside its card, and long file names are shortened to fit.
+  - The remove button on image thumbnails is always visible on touch screens. It used to be invisible there but still deleted the image when tapped.
+  - The support link in the top banner is visible on phones.
+  - Checked in Chromium at 320 to 1280px, plus a tap-through of both studios on emulated phones. Not checked on real devices or in Safari.
 
 ---
 
@@ -134,6 +162,6 @@
 6. **ROI-Only Frame Processing**: Only the small watermark bounding box (~48×48 px) is manipulated and patched per frame, preventing multi-megabyte canvas roundtrips and accelerating frame throughput by ~100x.
 7. **Unified Studio Navigation**: Single cohesive Next.js client shell with top-level segmented switching between `Image Studio` and `Video Studio`, sharing dark industrial design tokens and common telemetry badges.
 8. **Pre-Computed Float32Array Masks**: Alpha maps are bundled directly as normalized `Float32Array` constants, eliminating runtime image decoding latency and enabling instant startup with zero DOM dependencies.
-9. **Dual-Tier Detection UX**: Fully automatic V2-with-V1 fallback by default, backed by a collapsible manual tuning drawer allowing threshold adjustment, profile pinning, and 8-point bounding box snap.
+9. **Dual-Tier Detection UX**: Fully automatic by default (V2 and V1 are both tested and the stronger match wins), backed by a collapsible manual tuning drawer allowing threshold adjustment, profile pinning, and 8-point bounding box snap.
 10. **Dual-Mode Video Temporal Filtering**: Adaptive bisection feedback loop (5 iterations with ±0.05 per-frame change cap) for difficult clips, with a "Fast Lock" toggle that anchors the per-shot median alpha for 3x faster processing on clean clips.
 11. **Lightweight Gradient-Weighted Soft Inpaint**: Implemented in pure TypeScript (zero OpenCV.js WASM bloat), applying soft Gaussian diffusion strictly along residual alpha gradient edges for recompressed images.

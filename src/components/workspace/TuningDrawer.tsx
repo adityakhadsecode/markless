@@ -64,9 +64,9 @@ export function TuningDrawer({
   return (
     <div className="flex flex-col gap-4 rounded-[18px] border border-[#000000] bg-[#ffffff] p-5 text-sm font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#c0c2a9] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c0c2a9] pb-3">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
             <Sliders className="h-3.5 w-3.5" />
           </div>
           <span className="font-semibold text-base text-[#000000] tracking-tight">
@@ -133,7 +133,7 @@ export function TuningDrawer({
         </div>
         <p className="text-[11px] text-[#5a5a4f] leading-normal font-sans">
           {options.profile === "auto"
-            ? "Tries current Gemini 3.5+ profile first; automatically falls back to legacy V1 if skipped."
+            ? "Checks the Gemini 3.5+ and legacy V1 profiles and uses the stronger match."
             : options.profile === "v2"
             ? "Locks Gemini 3.5+ profile (36×36 small, 96×96 large, 192 margin)."
             : "Locks pre-Gemini 3.5 legacy profile (48×48 small, 96×96 large, 32/64 margin)."}
@@ -182,7 +182,7 @@ export function TuningDrawer({
       <div className="flex flex-col gap-3 rounded-[12px] border border-[#c0c2a9] bg-[#edeee1] p-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Wand2 className="h-4 w-4 text-[#000000]" />
+            <Wand2 className="shrink-0 h-4 w-4 text-[#000000]" />
             <span className="text-xs font-semibold text-[#000000] font-mono">
               Residual edge smoothing
             </span>

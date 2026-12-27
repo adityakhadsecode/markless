@@ -4,6 +4,7 @@
  * Repairs edge residuals from lossy compression or post-scaling by diffusing
  * only along high-frequency alpha gradient contours while keeping intact
  * pixels 100% untouched.
+ * Direct port of allenk/GeminiWatermarkTool (src/core/watermark_engine.cpp).
  */
 
 import type { Rect, SoftInpaintOptions, WatermarkVariant } from "./types";

@@ -133,9 +133,9 @@ export function VideoTuner({
   return (
     <div className="flex flex-col gap-4 rounded-[18px] border border-[#000000] bg-[#ffffff] p-5 text-sm font-sans">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#c0c2a9] pb-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#c0c2a9] pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border border-[#000000] bg-[#aafdc0] text-[#000000]">
             <Crosshair className="h-4 w-4" />
           </div>
           <span className="font-semibold text-base text-[#000000] tracking-tight">
@@ -174,7 +174,7 @@ export function VideoTuner({
               }`}
             >
               <div className="text-xs font-semibold font-mono">{p.label}</div>
-              <div className="text-[10px] text-[#5a5a4f] mt-0.5 line-clamp-1">{p.desc}</div>
+              <div className="text-[10px] text-[#5a5a4f] mt-0.5 sm:line-clamp-1">{p.desc}</div>
             </button>
           ))}
         </div>
@@ -182,13 +182,13 @@ export function VideoTuner({
 
       {/* Live Preview Views (Main + Zoomed Corner) */}
       <div className="flex flex-col sm:flex-row gap-4 items-center justify-center bg-[#1e1e1e] rounded-[12px] p-4 border border-[#000000]">
-        <div className="flex flex-col items-center">
+        <div className="flex max-w-full min-w-0 flex-col items-center">
           <span className="text-[10px] font-mono text-[#f8f9eb] mb-1.5 flex items-center gap-1 tracking-normal">
             <Eye className="h-3.5 w-3.5 text-[#aafdc0]" /> Full frame
           </span>
           <canvas
             ref={mainCanvasRef}
-            className="rounded-[6px] border border-[#c0c2a9]/40 bg-black max-h-48"
+            className="rounded-[6px] border border-[#c0c2a9]/40 bg-black max-h-48 max-w-full"
           />
         </div>
 

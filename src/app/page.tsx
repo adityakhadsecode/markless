@@ -45,7 +45,7 @@ export default function Home() {
         </p>
 
         {/* Signature Mathematical Inversion Badge */}
-        <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-[#c0c2a9] bg-[#ffffff] px-3.5 py-1 text-xs font-mono text-[#202020]">
+        <div className="mt-6 inline-flex flex-wrap items-center justify-center gap-x-2 rounded-full border border-[#c0c2a9] bg-[#ffffff] px-3.5 py-1 text-xs font-mono text-[#202020]">
           <span className="text-[#5a5a4f]">Inversion equation:</span>
           <span className="font-semibold tabular-nums">P₀ = (P_w − α · 255) / (1 − α)</span>
         </div>
@@ -57,16 +57,16 @@ export default function Home() {
           <button
             type="button"
             onClick={() => setMode("image")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-[10px] font-sans text-sm font-medium transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
+            className={`flex items-center gap-2 px-3 sm:px-4 py-2 whitespace-nowrap rounded-[10px] font-sans text-sm font-medium transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
               mode === "image"
                 ? "bg-[#202020] text-[#ffffff]"
                 : "text-[#5a5a4f] hover:text-[#000000] hover:bg-[#edeee1]"
             }`}
           >
-            <ImageIcon className="h-4 w-4" />
+            <ImageIcon className="h-4 w-4 shrink-0" />
             <span>Image Studio</span>
             <span
-              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full font-medium ${
+              className={`hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded-full font-medium ${
                 mode === "image"
                   ? "bg-white/20 text-white"
                   : "bg-[#edeee1] text-[#5a5a4f]"
@@ -79,16 +79,16 @@ export default function Home() {
           <button
             type="button"
             onClick={() => setMode("video")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-[10px] font-sans text-sm font-medium transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
+            className={`flex items-center gap-2 px-3 sm:px-4 py-2 whitespace-nowrap rounded-[10px] font-sans text-sm font-medium transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
               mode === "video"
                 ? "bg-[#202020] text-[#ffffff]"
                 : "text-[#5a5a4f] hover:text-[#000000] hover:bg-[#edeee1]"
             }`}
           >
-            <Video className="h-4 w-4" />
+            <Video className="h-4 w-4 shrink-0" />
             <span>Video Studio</span>
             <span
-              className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full font-medium ${
+              className={`hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded-full font-medium ${
                 mode === "video"
                   ? "bg-white/20 text-white"
                   : "bg-[#edeee1] text-[#5a5a4f]"
@@ -128,7 +128,7 @@ export default function Home() {
             {/* Microscopic Pixel Inspection Visual */}
             <div className="mt-3 p-3.5 rounded-[12px] border border-[#aafdc0]/20 bg-[#002b17] flex items-center justify-between gap-4 font-mono text-xs">
               <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[#aafdc0]/40 bg-[#003d21] text-[#aafdc0]">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[#aafdc0]/40 bg-[#003d21] text-[#aafdc0]">
                   <Layers className="h-4 w-4" />
                 </div>
                 <div>

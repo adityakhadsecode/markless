@@ -47,14 +47,27 @@ export interface VideoProgress {
 
 export interface VideoProcessingOptions {
   settings?: VideoTunerSettings;
+  /** Process the video even if no watermark is detected in it */
+  force?: boolean;
   presetId?: "veo" | "corner" | "custom";
   onProgress?: (p: VideoProgress) => void;
 }
 
+/** "lost": the video has sound, but it could not be copied to the export in full */
+export type VideoAudioOutcome = "none" | "copied" | "lost";
+
+/** No watermark was detected, so nothing was exported */
+export interface VideoSkippedResult {
+  status: "skipped";
+  confidence: number;
+  durationSeconds: number;
+}
+
 export interface VideoProcessResult {
+  status: "removed";
+  audio: VideoAudioOutcome;
   cleanedBlob: Blob;
   cleanedUrl: string;
-  originalUrl: string;
   durationSeconds: number;
   totalFrames: number;
   width: number;

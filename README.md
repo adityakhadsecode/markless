@@ -15,7 +15,7 @@ Open [Markless](https://adityakhadsecode.github.io/markless/) in your browser. C
 - **Mathematical Inversion**: Restores original pixel values via canonical reverse alpha blending:  
   $$\text{Original} = \text{clamp}\left(\frac{\text{Watermarked} - \alpha \times 255}{1 - \alpha}, 0, 255\right)$$
 - **Calibrated Multi-Profile Support**: Built-in calibrated alpha masks for **Gemini 3.5+ (V2)**, **Legacy Gemini (V1)**, and free-tier half-scale (1376×768) resolutions.
-- **3-Stage NCC Detector**: Spatial and gradient-space Normalized Cross-Correlation with variance dampening and automatic V2-to-V1 fallback.
+- **3-Stage NCC Detector**: Spatial and gradient-space Normalized Cross-Correlation with variance dampening, verified against the brightness a real overlay must add. Checks V2 and V1 and uses the stronger match.
 - **Interactive Split Slider**: Real-time before/after comparison slider with zoom/pan, 1-click watermark focus, and hold-to-peek original (`Space` / `V`).
 - **Batch Processing**: Queue dozens of images with progress indicators and one-click **Export All (.ZIP)**.
 - **Soft Edge Inpainting**: Optional gradient-weighted Gaussian edge smoothing to eliminate faint JPEG recompression halos.
@@ -28,7 +28,9 @@ Open [Markless](https://adityakhadsecode.github.io/markless/) in your browser. C
   - **Offset X & Y**
   - **Veo (Default Inset) & Classic Corner Presets**
 - **Hardware-Accelerated WebCodecs**: Powered by `mediabunny` for fast H.264 frame decoding and encoding directly on your GPU/CPU.
-- **Lossless Audio Passthrough**: Audio streams pass directly through without lossy re-encoding (`-c:a copy` equivalent).
+- **Lossless Audio Passthrough**: Audio streams pass directly through without lossy re-encoding (`-c:a copy` equivalent). If the audio cannot be copied to MP4, the export is marked as missing its sound.
+- **Watermark Check**: Videos without a watermark at the tuner's position are skipped and left unchanged. "Process anyway" overrides this.
+- **Re-export**: Changing the tuner after an export offers the video again with the new settings.
 
 ### 100% Client-Side Privacy
 - Zero server endpoints. All pixel manipulation, decoding, and encoding run entirely within your local browser sandbox.
@@ -66,6 +68,12 @@ npm run build
 
 This creates a static export in `out/`. Production builds use the `/markless` base path for GitHub Pages.
 
+### Tests
+
+```bash
+npm test
+```
+
 ---
 
 ## Tech Stack
@@ -82,8 +90,11 @@ This creates a static export in `out/`. Production builds use the `/markless` ba
 
 ## Acknowledgments & References
 
-- Mathematical reverse alpha blending equations and calibrated alpha channel matrices.
-- Hardware WebCodecs decoding and encoding pipeline with lossless audio passthrough.
+- [allenk/GeminiWatermarkTool](https://github.com/allenk/GeminiWatermarkTool) (MIT, © 2024 AllenK / Kwyshell): Reverse alpha blending methodology, NCC detection, and calibrated alpha masks. The image engine in `src/lib/watermark/` is a TypeScript port of this project.
+- [allenk/VeoWatermarkRemover](https://github.com/allenk/VeoWatermarkRemover): Video watermark removal and temporal bisection concepts.
+- [dearabhin/gemini-watermark-remover](https://github.com/dearabhin/gemini-watermark-remover): Veo dynamic watermark geometry formulas and live tuner inspiration.
+
+Required license texts are in [`public/third-party-notices.txt`](public/third-party-notices.txt), which is also served with the site.
 
 ---
 
