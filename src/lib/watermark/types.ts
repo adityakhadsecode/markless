@@ -32,6 +32,13 @@ export interface WatermarkPosition {
   logoSize: number;
 }
 
+/** Where the logo sits. Fractional once the image has been resized. */
+export interface LogoPlacement {
+  x: number;
+  y: number;
+  size: number;
+}
+
 export interface DetectionResult {
   detected: boolean;
   /** Fused confidence 0..1 */
@@ -42,6 +49,8 @@ export interface DetectionResult {
   spatialScore: number;
   gradientScore: number;
   varianceScore: number;
+  /** Set when the logo was found away from the size table's position */
+  placement?: LogoPlacement;
 }
 
 /** Profile selection exposed in the UI. "auto" = stronger match of V2 and V1. */
@@ -77,6 +86,8 @@ export interface ProcessResult {
   variant: WatermarkVariant | null;
   /** True when auto mode matched the legacy V1 profile */
   usedLegacyFallback: boolean;
+  /** True when lossy compression left traces that had to be smoothed out */
+  repaired: boolean;
   elapsedMs: number;
   message: string;
 }

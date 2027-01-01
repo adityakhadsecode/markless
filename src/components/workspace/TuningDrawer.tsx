@@ -135,8 +135,8 @@ export function TuningDrawer({
           {options.profile === "auto"
             ? "Checks the Gemini 3.5+ and legacy V1 profiles and uses the stronger match."
             : options.profile === "v2"
-            ? "Locks Gemini 3.5+ profile (36×36 small, 96×96 large, 192 margin)."
-            : "Locks pre-Gemini 3.5 legacy profile (48×48 small, 96×96 large, 32/64 margin)."}
+            ? "Only looks for the Gemini 3.5+ logo, at any size."
+            : "Only looks for the logo used before Gemini 3.5, at any size."}
         </p>
       </div>
 

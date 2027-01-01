@@ -79,7 +79,7 @@ for (let y = 0; y < v2Small.height; y++) {
 const mae = totalError / counted;
 console.log(`Reconstruction MAE in watermark region: ${mae.toFixed(4)} LSBs, Max Diff: ${maxDiff}`);
 
-if (mae > 1.2) {
+if (mae > 0.2) {
   throw new Error(`Reconstruction MAE too high: ${mae}`);
 }
 

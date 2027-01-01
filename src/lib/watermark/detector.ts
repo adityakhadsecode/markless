@@ -13,9 +13,17 @@
  * vaguely resembles the logo passed and was then damaged by the removal.
  */
 
-import type { DetectionResult, FloatMat, Rect, WatermarkSize, WatermarkVariant } from "./types";
-import { getWatermarkConfig, getWatermarkSize } from "./config";
-import { getEffectiveAlphaMap, getAlphaMap } from "./masks";
+import type {
+  DetectionResult,
+  FloatMat,
+  Rect,
+  WatermarkPosition,
+  WatermarkSize,
+  WatermarkVariant,
+} from "./types";
+import { getWatermarkConfig, getWatermarkSize, V2_NATIVE_SMALL } from "./config";
+import { locateLogo, measureConsensus, type LocatedLogo } from "./locate";
+import { createInterpolatedAlpha, getEffectiveAlphaMap, getAlphaMap } from "./masks";
 import {
   grayRegion,
   matchTemplateBest,
@@ -29,6 +37,13 @@ import {
 const MIN_ALPHA_GRADIENT_SQ = 1e-5;
 /** 8-bit slack for lossy compression when testing for impossible pixels. */
 const IMPOSSIBLE_PIXEL_TOLERANCE = 10;
+/** Outline match at a known placement that makes a wider search pointless */
+const CERTAIN_CONSENSUS = 0.6;
+/** Lead a searched placement needs over the best known one, in outline match */
+const SEARCH_LEAD = 0.03;
+/** Confidence a searched placement needs to overrule a stronger-looking known one */
+const SEARCH_MIN_CONFIDENCE = 0.25;
+
 export interface OverlayFit {
   /** Signed correlation 0..1 between image edges and the edges the logo would add */
   edgeFit: number;
@@ -162,6 +177,8 @@ export function fitOverlay(
 
 /**
  * Detect watermark in an image for a single profile variant.
+ *
+ * @param exactConfig - Tests this placement instead of the size table's
  */
 export function detectOneVariant(
   rgba: Uint8ClampedArray,
@@ -169,6 +186,7 @@ export function detectOneVariant(
   imageHeight: number,
   forceSize?: WatermarkSize | null,
   variant: WatermarkVariant = "v2",
+  exactConfig?: WatermarkPosition,
 ): DetectionResult {
   const result: DetectionResult = {
     detected: false,
@@ -182,15 +200,18 @@ export function detectOneVariant(
   };
 
   const size = result.size;
-  const config = getWatermarkConfig(imageWidth, imageHeight, variant);
+  const config = exactConfig ?? getWatermarkConfig(imageWidth, imageHeight, variant);
   const posX = imageWidth - config.marginRight - config.logoSize;
   const posY = imageHeight - config.marginBottom - config.logoSize;
 
-  const alphaMap = getEffectiveAlphaMap(size, variant, imageWidth, imageHeight);
+  const alphaMap = exactConfig
+    ? createInterpolatedAlpha(config.logoSize, config.logoSize, variant)
+    : getEffectiveAlphaMap(size, variant, imageWidth, imageHeight);
+  if (exactConfig) result.placement = { x: posX, y: posY, size: config.logoSize };
 
   // V2 small position derives from canonical aspect ratio heuristics (~1-3px rounding noise).
   // A narrow 3px NCC snap sweep absorbs rounding drift without latching onto background artifacts.
-  const needsSnap = variant === "v2" && size === "small";
+  const needsSnap = variant === "v2" && size === "small" && !exactConfig;
   const snapPad = needsSnap ? 3 : 0;
 
   result.region = {
@@ -294,9 +315,43 @@ export function detectOneVariant(
 }
 
 /**
+ * Outline match as a 0..1 confidence. The default 25% threshold falls at a match
+ * of 0.35: the best of 528 clean crops reached 0.28, and the worst genuine
+ * watermark, half covered by text, 0.46.
+ */
+function consensusConfidence(consensus: number): number {
+  return ramp(consensus, 0.25, 0.65);
+}
+
+function toDetectionResult(located: LocatedLogo, size: WatermarkSize): DetectionResult {
+  const { x, y, size: logoSize } = located.placement;
+  const left = Math.floor(x);
+  const top = Math.floor(y);
+  return {
+    detected: false,
+    confidence: consensusConfidence(located.consensus),
+    region: {
+      x: left,
+      y: top,
+      width: Math.ceil(x + logoSize) - left,
+      height: Math.ceil(y + logoSize) - top,
+    },
+    size,
+    variant: located.variant,
+    spatialScore: 0,
+    gradientScore: located.consensus,
+    varianceScore: 0,
+    placement: located.placement,
+  };
+}
+
+/**
  * Detects watermark, choosing the profile automatically unless one is forced.
  * Auto mode tests both V2 (Gemini 3.5+) and legacy V1 and keeps the stronger
  * match. Accepting V2 as soon as it passed the threshold misread V1 images.
+ *
+ * The known placements only cover images at their original resolution. Unless
+ * one of them is a clear match, the corner is searched at every scale.
  */
 export function detectWatermark(
   rgba: Uint8ClampedArray,
@@ -306,18 +361,51 @@ export function detectWatermark(
   forceVariant?: WatermarkVariant | null,
   threshold = 0.25,
 ): { result: DetectionResult; usedLegacyFallback: boolean } {
-  if (forceVariant) {
-    const res = detectOneVariant(rgba, imageWidth, imageHeight, forceSize, forceVariant);
-    res.detected = res.confidence >= threshold;
-    return { result: res, usedLegacyFallback: false };
+  const variants: WatermarkVariant[] = forceVariant ? [forceVariant] : ["v2", "v1"];
+  const known = variants.map((variant) =>
+    detectOneVariant(rgba, imageWidth, imageHeight, forceSize, variant),
+  );
+  if (variants.includes("v2") && known[0].size === "small") {
+    known.push(detectOneVariant(rgba, imageWidth, imageHeight, "small", "v2", V2_NATIVE_SMALL));
+  }
+  let best = known.reduce((a, b) => (b.confidence > a.confidence ? b : a));
+
+  const knownPlacement = { x: best.region.x, y: best.region.y, size: best.region.width };
+  const knownConsensus = measureConsensus(
+    rgba,
+    imageWidth,
+    imageHeight,
+    best.variant,
+    knownPlacement,
+  );
+  best.confidence = Math.max(best.confidence, consensusConfidence(knownConsensus));
+
+  const isCertain = best.confidence >= threshold && knownConsensus >= CERTAIN_CONSENSUS;
+  if (!isCertain && !forceSize) {
+    const located = locateLogo(rgba, imageWidth, imageHeight, variants);
+    if (located && located.consensus > knownConsensus + SEARCH_LEAD) {
+      const searched = toDetectionResult(located, best.size);
+      const samePlace =
+        located.variant === best.variant &&
+        Math.abs(located.placement.size - knownPlacement.size) <= 2 &&
+        Math.abs(located.placement.x - knownPlacement.x) <= 2 &&
+        Math.abs(located.placement.y - knownPlacement.y) <= 2;
+      if (samePlace) searched.confidence = Math.max(searched.confidence, best.confidence);
+
+      if (
+        searched.confidence >= SEARCH_MIN_CONFIDENCE ||
+        searched.confidence > best.confidence
+      ) {
+        best = searched;
+      }
+    }
   }
 
-  const v2Result = detectOneVariant(rgba, imageWidth, imageHeight, forceSize, "v2");
-  const v1Result = detectOneVariant(rgba, imageWidth, imageHeight, forceSize, "v1");
-  const best = v2Result.confidence >= v1Result.confidence ? v2Result : v1Result;
   best.detected = best.confidence >= threshold;
-
-  return { result: best, usedLegacyFallback: best.detected && best.variant === "v1" };
+  return {
+    result: best,
+    usedLegacyFallback: !forceVariant && best.detected && best.variant === "v1",
+  };
 }
 
 export interface GuidedCandidate {

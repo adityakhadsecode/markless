@@ -55,6 +55,17 @@ function v2SmallConfigFromDims(width: number, height: number): WatermarkPosition
 }
 
 /**
+ * V2 placement on images Gemini delivers directly at about one megapixel, such
+ * as 1152x864 or 2048x512. The ported table assumes those were downscaled from
+ * a larger original and looks in the wrong place for most aspect ratios.
+ */
+export const V2_NATIVE_SMALL: WatermarkPosition = {
+  marginRight: 96,
+  marginBottom: 96,
+  logoSize: 48,
+};
+
+/**
  * Get the watermark geometry config for a given image resolution and profile.
  */
 export function getWatermarkConfig(
