@@ -1,15 +1,16 @@
 /**
  * High-level Watermark Engine.
  * Coordinates detection, reverse alpha blending, custom region override,
- * and optional soft inpainting.
+ * compression repair, and optional soft inpainting.
  */
 
 import type { ProcessOptions, ProcessResult, Rect, WatermarkVariant } from "./types";
 import { DEFAULT_PROCESS_OPTIONS } from "./types";
 import { getWatermarkSize } from "./config";
-import { createInterpolatedAlpha, getAlphaMap, getEffectiveAlphaMap } from "./masks";
+import { createInterpolatedAlpha, getAlphaMap, getEffectiveAlphaMap, renderAlphaMap } from "./masks";
 import { detectWatermark } from "./detector";
 import { removeWatermarkAlphaBlend } from "./blender";
+import { repairCompression } from "./compression-repair";
 import { inpaintResidual } from "./inpaint";
 
 /**
@@ -69,6 +70,7 @@ export function processImage(
       region: appliedRect,
       variant,
       usedLegacyFallback: false,
+      repaired: false,
       elapsedMs,
       message: `Custom region ${reg.width}x${reg.height} restored`,
     };
@@ -97,23 +99,24 @@ export function processImage(
       region: null,
       variant: det.variant,
       usedLegacyFallback,
+      repaired: false,
       elapsedMs,
       message: `No watermark detected (${(det.confidence * 100).toFixed(0)}% confidence, threshold: ${(opts.threshold * 100).toFixed(0)}%)`,
     };
   }
 
   // Apply removal at detected region
-  const size = det.size;
   const variant = det.variant;
-  const alphaMap = getEffectiveAlphaMap(size, variant, width, height);
+  const logo = det.placement
+    ? renderAlphaMap(variant, det.placement)
+    : {
+        alphaMap: getEffectiveAlphaMap(det.size, variant, width, height),
+        x: det.region.x,
+        y: det.region.y,
+      };
 
-  const appliedRect = removeWatermarkAlphaBlend(
-    rgba,
-    width,
-    height,
-    alphaMap,
-    { x: det.region.x, y: det.region.y },
-  );
+  const appliedRect = removeWatermarkAlphaBlend(rgba, width, height, logo.alphaMap, logo);
+  const repaired = repairCompression(rgba, width, height, logo.alphaMap, logo);
 
   if (opts.softInpaint && opts.softInpaint.strength > 0) {
     inpaintResidual(rgba, width, height, appliedRect, opts.softInpaint, variant);
@@ -126,6 +129,7 @@ export function processImage(
     region: appliedRect,
     variant,
     usedLegacyFallback,
+    repaired,
     elapsedMs,
     message: `Watermark removed (${variant.toUpperCase()}, ${(det.confidence * 100).toFixed(0)}% conf)`,
   };

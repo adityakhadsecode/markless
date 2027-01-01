@@ -30,7 +30,9 @@
 - `src/lib/watermark/` — Pure algorithmic core:
   - `masks.ts`: Pre-computed `Float32Array` normalized alpha maps (36×36, 48×48, 96×96, Veo diamond, and Veo text) for zero-latency synchronous execution in Web Workers and main thread.
   - `detector.ts`: Normalized Cross-Correlation (NCC) template matcher and multi-stage confidence scoring. The score is discounted by an overlay fit, because NCC ignores amplitude and would otherwise accept clean images that merely resemble the logo.
+  - `locate.ts`: Finds the logo at any scale when the known placements do not match, such as on resized images. Gemini keeps the margin proportional to the logo (2x for V2, 2/3x for V1), so only the scale is unknown. Each outline pixel votes on whether it shows the edge the logo would add, which keeps text and line art from hiding it. Positions are refined to a fraction of a pixel.
   - `blender.ts`: Deterministic reverse alpha blending equation `(P_w - α·L)/(1 - α)` with zero-division safeguard and byte clamping.
+  - `compression-repair.ts`: Runs after the blend and smooths the faint outline and tint that JPEG, WebP or resizing leave behind. It measures the damage first and leaves uncompressed images untouched. Corrections are capped, and pixels are only compared with neighbours of similar brightness, so nothing is invented.
   - `inpaint.ts`: Pure TypeScript gradient-weighted Gaussian blend for post-processed/recompressed images (zero extra WASM dependencies, <2ms execution, adjustable radius & strength).
 - `src/lib/video/` — Video processing subsystem:
   - `demuxer.ts`: Extracting video and audio tracks without decoding audio.
@@ -65,6 +67,7 @@
 1. **Absolute Client-Side Execution**: No image, video, audio byte, or frame shall ever be transmitted over the network. Zero server-side media processing endpoints exist.
 2. **Deterministic Mathematical Correctness**:
    - Alpha inversion must adhere strictly to `Original = (Watermarked - alpha * 255) / (1 - alpha)`.
+   - Compression repair is a separate, bounded step after the inversion. It must not change an uncompressed image, and the UI must say when it ran.
    - Alpha values with `alpha > 0.99` must be smoothly bounded or masked to prevent numerical instability and division by zero.
 3. **Tick-Exact Video Timing**:
    - The output video must preserve the exact frame count, PTS/DTS timestamps, frame rate metadata, and duration of the input.

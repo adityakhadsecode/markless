@@ -20,6 +20,7 @@ Google adds a semi-transparent sparkle to the corner of Gemini images and Veo vi
 **Image Studio**
 
 - Detects current (V2) and legacy (V1) Gemini watermarks automatically, and leaves images without one unchanged.
+- Finds the watermark on resized images too, and smooths the faint traces that JPEG or WebP compression leaves behind.
 - Compares before and after with a slider, zoom, and a hold-to-peek button.
 - Cleans many images at once and exports them as a ZIP.
 - Offers manual controls for the watermark profile, detection threshold and edge smoothing.
@@ -40,7 +41,7 @@ Google adds a semi-transparent sparkle to the corner of Gemini images and Veo vi
 3. Images are processed right away. For videos, check the preview and select **Process all videos**.
 4. Compare the result with the original, then download one file or export everything as a ZIP.
 
-Use the file exactly as you downloaded it from Google. Resizing or cropping it first moves the watermark, and it may no longer be found.
+For the best result, use the original file you downloaded from Google. Resized and compressed images usually work too, but a cropped image may not.
 
 If a watermark is missed, you can still remove it. For images, open **Tuning & Profile**, turn on **Force removal** and select **Re-run**. For videos, select **Process anyway**.
 
@@ -67,11 +68,13 @@ The logo's shape and opacity are known, so the equation can be solved for the or
 \text{Original} = \text{clamp}\left(\frac{\text{Watermarked} - \alpha \times 255}{1 - \alpha},\ 0,\ 255\right)
 ```
 
-Only pixels under the logo are recalculated. Small differences can remain because images are stored in whole numbers and are often compressed.
+Only the watermark area changes. On an uncompressed image the result is accurate to within rounding, because pixels are stored as whole numbers.
+
+JPEG, WebP and resizing alter pixels after the logo was added, so the formula alone can leave a faint outline or tint. Markless measures this on images and smooths it by comparing each affected pixel with similar ones around it. The status badge tells you when this step ran.
 
 ### Finding the watermark
 
-- **Images:** the expected corner is compared with the known logo shape using normalised cross-correlation. A second check confirms that the pixels are bright enough to have had the logo blended over them. V2 and V1 are both tested, and the stronger match is used.
+- **Images:** the expected corner is compared with the known logo shape using normalised cross-correlation. A second check confirms that the pixels are bright enough to have had the logo blended over them. V2 and V1 are both tested, and the stronger match is used. If the logo isn't clearly where it should be, Markless searches the corner at every size.
 - **Videos:** the watermark stays still while the scene moves, so Markless averages 12 frames across the video and looks for the logo in the result.
 
 ### Processing videos
@@ -81,8 +84,9 @@ Frames are decoded and encoded with the browser's WebCodecs API through [mediabu
 ## Limitations
 
 - Only the visible sparkle is removed. Invisible watermarks such as SynthID are not affected.
-- Images that were resized or cropped after download are usually not detected.
-- Heavily compressed files can keep a faint outline. For images, **Residual edge smoothing** can reduce it.
+- Cropped images can be missed, because cropping changes the distance between the watermark and the edge.
+- Very busy or low-contrast corners can hide the watermark from the detector.
+- Strong compression can leave a faint trace that shows when you zoom in. For images, **Residual edge smoothing** can reduce it further.
 - Detection is not perfect. A file without a watermark can occasionally be flagged as having one, so check the result before you use it.
 - Audio in a format that MP4 cannot hold is left out of the export. Markless tells you when this happens.
 
