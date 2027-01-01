@@ -49,9 +49,13 @@ The restoration and detection algorithms utilize mathematical reverse alpha blen
 - **V2 Profile Support (Gemini 3.5+)**:
   - Large (canonical 2752×1536+, 96×96 logo, 192px margin).
   - Small (1024-class outputs ~36×36 logo, aspect-ratio-scaled margin).
-  - Free-tier / API half-scale outputs (1376×768 class with 48×48 logo).
+  - Images delivered at about one megapixel (1376×768, 1152×864, 2048×512 and similar) with a 48×48 logo at a 96px margin.
 - **V1 Legacy Profile Support**:
   - Pre-3.5 Gemini outputs (48×48 small at 32px margin, 96×96 large at 64px margin).
+- **Resized Images**:
+  - Both profiles are found at any scale from a 16px logo up, with sub-pixel placement.
+- **Compression Repair**:
+  - Smooths the outline and tint that JPEG, WebP or resizing leave after the reverse blend. Skipped when there is nothing to repair.
 - **Auto-Detection & Fallback**:
   - 3-stage NCC confidence test plus an overlay-fit check (expected strength, physically possible pixels). Automatically probes V2 and V1 and keeps the stronger match.
 - **Interactive Manual Override**:

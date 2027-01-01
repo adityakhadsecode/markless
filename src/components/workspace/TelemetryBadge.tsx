@@ -26,7 +26,7 @@ export function TelemetryBadge({ result, dimensions }: TelemetryBadgeProps) {
           className="border border-[#003d21]/30 bg-[#aafdc0] text-[#003d21] font-medium"
         >
           <CheckCircle2 className="h-3.5 w-3.5 text-[#003d21]" />
-          <span>Restored exact</span>
+          <span>{result.repaired ? "Restored, compression smoothed" : "Restored exact"}</span>
         </Badge>
       ) : (
         <Badge

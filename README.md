@@ -16,6 +16,7 @@ Open [Markless](https://adityakhadsecode.github.io/markless/) in your browser. C
   $$\text{Original} = \text{clamp}\left(\frac{\text{Watermarked} - \alpha \times 255}{1 - \alpha}, 0, 255\right)$$
 - **Calibrated Multi-Profile Support**: Built-in calibrated alpha masks for **Gemini 3.5+ (V2)**, **Legacy Gemini (V1)**, and free-tier half-scale (1376×768) resolutions.
 - **3-Stage NCC Detector**: Spatial and gradient-space Normalized Cross-Correlation with variance dampening, verified against the brightness a real overlay must add. Checks V2 and V1 and uses the stronger match.
+- **Works on Resized and Compressed Images**: Searches for the logo at any scale with sub-pixel placement, then smooths the faint outline and tint that JPEG, WebP or resizing leave behind. Uncompressed images keep the exact result.
 - **Interactive Split Slider**: Real-time before/after comparison slider with zoom/pan, 1-click watermark focus, and hold-to-peek original (`Space` / `V`).
 - **Batch Processing**: Queue dozens of images with progress indicators and one-click **Export All (.ZIP)**.
 - **Soft Edge Inpainting**: Optional gradient-weighted Gaussian edge smoothing to eliminate faint JPEG recompression halos.
